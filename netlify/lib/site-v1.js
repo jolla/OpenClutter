@@ -1,5 +1,12 @@
 "use strict";
 
+/** Height datum of an open national lidar DTM (national-dtm.js), else null. */
+function nationalDatum(attribution) {
+  if (!attribution) return null;
+  const src = require("./national-dtm").SOURCES.find((x) => x.credit === attribution);
+  return src ? src.datum : null;
+}
+
 /**
  * Direct API v1: turn one finished export into structured site data.
  * Input is the same model the OpenIntent writer gets (attenuation areas in
@@ -248,7 +255,7 @@ function terrainGrid(samples, opts) {
     lats: lats.map((v) => v / 1e7),
     z: rows,
     kind,
-    verticalDatum: kind === "surface" ? "EGM2008" : "NAVD88",
+    verticalDatum: kind === "surface" ? "EGM2008" : nationalDatum(opts.attribution) || "NAVD88",
     attribution: opts.attribution || (kind === "surface" ? "Copernicus DEM GLO-30" : "USGS 3DEP"),
     minZ: r2(minZ),
     maxZ: r2(maxZ),

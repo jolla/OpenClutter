@@ -417,6 +417,7 @@ function coverageStats(stats) {
     terrainResolution: normalizeTerrainResolution(s.terrainResolution).id,
     terrainStyle: s.terrainStyle === "sloped" ? "sloped" : s.terrainStyle === "raised" ? "raised" : "",
     demKind: s.demKind === "surface" ? "surface" : s.demKind === "bare-earth" ? "bare-earth" : "",
+    demSource: typeof s.demSource === "string" ? s.demSource : "",
     buildingsLifted: s.buildingsLifted || 0,
     podiumAreas: s.podiumAreas || 0,
     foliageLifted: s.foliageLifted || 0,
@@ -773,8 +774,21 @@ const TERRAIN_README_SURFACE =
   "paste it in Planner Plus, then check 3D. Buildings should sit on the pasted terrain\n" +
   "(sloped ramps, or stacked raised layers when that style was selected), not under it.\n";
 
+/** The open national lidar DTM (national-dtm.js) an export's terrain came from, or null. */
+function nationalDemSource(stats) {
+  if (!stats || stats.demKind !== "bare-earth" || !stats.demSource) return null;
+  return require("./national-dtm").SOURCES.find((s) => s.credit === stats.demSource) || null;
+}
+
 function terrainReadme(stats) {
   if (stats && stats.demKind === "surface") return TERRAIN_README_SURFACE;
+  const nat = nationalDemSource(stats);
+  if (nat) {
+    return TERRAIN_README.replace("USGS 3DEP bare-earth elevations", nat.label + " bare-earth elevations").replace(
+      "Auto's 3DEP sample count",
+      "Auto's DEM sample count"
+    );
+  }
   return TERRAIN_README;
 }
 
@@ -799,6 +813,7 @@ function zipReadme(stats) {
     `terrainResolution: ${c.terrainResolution}\n` +
     `terrainStyle: ${c.terrainStyle || "none"}\n` +
     `demKind: ${c.demKind || "none"}\n` +
+    (nationalDemSource(c) ? `demSource: ${nationalDemSource(c).id}\n` : "") +
     `treesKept: ${c.treesKept}\n` +
     `treesSource: ${c.treesSource}\n` +
     `attenuationAreasEmitted: ${c.attenuationAreasEmitted}\n` +
@@ -874,7 +889,10 @@ function attributionTxt(stats) {
     lines.push("- " + src.name + " (" + src.role + "): " + src.credit + ". License: " + src.license + ". " + src.url);
   }
   if (c.demKind === "surface") lines.push("", "Terrain on this export: Copernicus DEM GLO-30. " + GLO30_CREDIT + ".");
-  else if (c.demKind) lines.push("", "Terrain on this export: USGS 3DEP.");
+  else if (nationalDemSource(c)) {
+    const nat = nationalDemSource(c);
+    lines.push("", "Terrain on this export: " + nat.label + " (bare earth). " + nat.credit + ". License: " + nat.license + ". " + nat.infoUrl);
+  } else if (c.demKind) lines.push("", "Terrain on this export: USGS 3DEP.");
   if (c.nlsHeights > 0) lines.push("Building heights on this export: " + NLS_CREDIT);
   lines.push("", "Full list: https://openclutter.com/licenses.html");
   return lines.join("\n") + "\n";
@@ -4963,6 +4981,7 @@ function buildClutter({
     terrainReliefM: terrain && Number.isFinite(+terrain.reliefM) ? +terrain.reliefM : null,
     terrainSteepest: terrain ? steepestClipboardGrade(terrain.clipboard) : null,
     demKind: terrain && terrain.kind === "surface" ? "surface" : terrain && terrain.kind ? "bare-earth" : "",
+    demSource: terrain && terrain.attribution ? String(terrain.attribution) : "",
     terrainResolution: normalizeTerrainResolution(
       terrainResolution || (terrain && terrain.terrainResolution)
     ).id,

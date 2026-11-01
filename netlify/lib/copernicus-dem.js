@@ -366,6 +366,7 @@ function fillGaps(z, cols, rows) {
 }
 
 module.exports = {
+  sampleLatticeSide,
   GLO30_BUCKET,
   GLO30_CREDIT,
   GLO30_FETCH_MS,

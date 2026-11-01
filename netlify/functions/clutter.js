@@ -1704,6 +1704,7 @@ async function handleClutterNorthUp(event) {
   require("../lib/geo-frame").setTrueMetres(
     exportMode.trueMetresWanted(true, body, event && event.queryStringParameters),
   );
+  exportMode.setBareEarthDtm(exportMode.bareEarthDtmWanted(testHost, body));
   // 1.3.2 adaptive terrain: native-resolution DEM and a mesh that spends the
   // paste's floors on steep ground. On for every host since 1.3.88
   // (adaptiveTerrain:false or ?adaptiveTerrain=0 turns it off).

@@ -5153,6 +5153,10 @@ function demUnderFootprint(terrain, guard) {
 
 function terrainSourceLabel(terrain) {
   if (terrain && terrain.kind === "surface") return "Copernicus DEM GLO-30 surface";
+  if (terrain && terrain.attribution && terrain.attribution !== USGS_3DEP_ATTRIBUTION) {
+    const src = require("./national-dtm").SOURCES.find((s) => s.credit === terrain.attribution);
+    if (src) return src.label + " bare-earth";
+  }
   return "USGS 3DEP bare-earth";
 }
 
@@ -5654,6 +5658,38 @@ async function fetchTerrainDem(frame, fetchFn, opts) {
   return timeSpan("dem", () => fetchTerrainDemWork(frame, fetchFn, opts));
 }
 
+/**
+ * /dev bareEarthDtm: an open national lidar DTM (Flanders, Netherlands,
+ * England) in place of the GLO-30 surface. A miss or a slow read returns
+ * null and the caller reads GLO-30 as before.
+ */
+async function nationalDtmPack(frame, plan, requested, opts) {
+  if (!require("./export-mode").isBareEarthDtm()) return null;
+  const { fetchNationalDtmSamples, NATIONAL_DTM_MS } = require("./national-dtm");
+  const parent = opts && opts.signal;
+  const ctl = linkAbort(parent, NATIONAL_DTM_MS);
+  try {
+    const got = await fetchNationalDtmSamples(frame, {
+      sampleCount: plan.sampleCount,
+      signal: ctl.signal,
+      geotiff: opts && opts.geotiff,
+      fineGridSide: adaptiveTerrainOn() ? FINE_GRID_MAX : 0,
+    });
+    if (!got) return null;
+    const usable = attachFineGrid(usableDemSamples(got.samples), got.fine);
+    if (usable.length < 4) return null;
+    const notes = [];
+    const density = demDensityNote(normalizeTerrainResolution(opts && opts.terrainResolution), frame, usable.length);
+    if (density) notes.push(density);
+    return { samples: usable, kind: "bare-earth", attribution: got.source.credit, notes };
+  } catch (e) {
+    console.warn("terrain dem: national DTM skipped: " + String((e && e.message) || e).slice(0, 120));
+    return null;
+  } finally {
+    ctl.done();
+  }
+}
+
 async function fetchTerrainDemWork(frame, fetchFn, opts) {
   const allowSurface = !!(opts && opts.allowSurfaceFallback);
   const parent = opts && opts.signal;
@@ -5809,6 +5845,8 @@ async function fetchTerrainDemWork(frame, fetchFn, opts) {
   if (parent && parent.aborted) throw abortedDem();
   const requested = sampleCountForResolution(opts && opts.terrainResolution, frame);
   const plan = glo30SamplePlan(requested, demRemainingMs(opts));
+  const national = await nationalDtmPack(frame, plan, requested, opts);
+  if (national) return national;
   try {
     const glo = await fetchCopernicusDemSamples(
       frame,

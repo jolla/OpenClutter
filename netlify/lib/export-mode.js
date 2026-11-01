@@ -310,6 +310,23 @@ function seaWaterWanted(testHost, body) {
   return !(v === false || v === 0 || v === "0" || v === "false");
 }
 
+let bareEarthDtm = false;
+
+function setBareEarthDtm(on) {
+  bareEarthDtm = !!on;
+}
+
+function isBareEarthDtm() {
+  return bareEarthDtm;
+}
+
+/** Dev hosts read an open national lidar DTM where one covers the frame. bareEarthDtm:false turns it off. */
+function bareEarthDtmWanted(testHost, body) {
+  if (!testHost) return false;
+  const v = body && body.bareEarthDtm;
+  return !(v === false || v === 0 || v === "0" || v === "false");
+}
+
 let staleTowers = false;
 
 function setStaleTowers(on) {
@@ -527,6 +544,9 @@ module.exports = {
   isSeaWater,
   seaWaterWanted,
   trueMetresWanted,
+  setBareEarthDtm,
+  isBareEarthDtm,
+  bareEarthDtmWanted,
   setWaterEdges,
   isWaterEdges,
   waterEdgesWanted,
