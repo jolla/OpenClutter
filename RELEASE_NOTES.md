@@ -1,3 +1,23 @@
+# OpenClutter v1.3.103
+
+Released Nov 30, 2026 on openclutter.com. dev.openclutter.com runs the same build.
+
+## What's new
+
+- **Zip names.** The download is named for the drawn area, the city or region, the size, and the date (for example Williams-KOA_Williams-AZ_22ha_20261130.zip). An unsearched draw prefers the enclosing resort or park.
+- **Steadier backup exports.** A large export that falls back to the 1 GB Netlify server is more likely to finish, keeps the world cover tree map, and fails with a clear message if it does stop. A warm function reused after a heavy export no longer runs out of room.
+- **Repeat exports.** Exporting the same site again keeps the fine terrain grid, so Copy terrain and buildings stay the same.
+
+## Data
+
+No new map data in this release.
+
+## Git / deploy
+
+- Tag `v1.3.103` on `main`; `dev` is at the same commit.
+- The 1.3.89 roof repair, the detection preview, and forest=crowns or merge stay on dev.openclutter.com only. Cars stay off.
+- Fly worker `openclutter-export` is redeployed from this commit. Rollback target if smoke fails: v137 / deployment-01M875RWDR2C8EZJKCQYPWN1HB; Netlify prod deploy 6b05b971e65ee8d73289adf0.
+
 # OpenClutter v1.3.88
 
 Released Nov 23, 2026 on openclutter.com. dev.openclutter.com runs the same build.

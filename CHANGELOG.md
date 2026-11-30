@@ -4,6 +4,7 @@ Newest first. Version numbers come from `package.json` (`npm run bump`). Before 
 
 ## Production releases
 
+- **v1.3.103** (Nov 30, 2026) weekly production release: production takes all of /dev 1.3.102. Export zips are named for the drawn area, size, and date (1.3.98 to 1.3.100). Packing the zip holds fewer copies of it (1.3.101). A warm Netlify backup function reused after a heavy export no longer runs out of room (1.3.102). Also on production since v1.3.88: the 1.3.90 repeat-terrain fix and the 1.3.91 to 1.3.97 backup-server and status fixes. The 1.3.89 roof repair, the detection preview, and forest=crowns or merge stay on /dev hosts only. Cars stay off.
 - **v1.3.97** (Nov 24, 2026) production fix: the 1.3.97 world cover fix below on top of v1.3.96. The 1.3.89 roof repair still stays on /dev hosts only.
 - **v1.3.96** (Nov 24, 2026) production fix: the 1.3.96 status fix below on top of v1.3.95. The 1.3.89 roof repair still stays on /dev hosts only.
 - **v1.3.95** (Nov 24, 2026) production fix: the 1.3.95 late-finish fix below on top of v1.3.94. The 1.3.89 roof repair still stays on /dev hosts only.
@@ -41,6 +42,7 @@ Newest first. Version numbers come from `package.json` (`npm run bump`). Before 
 
 ## 1.3
 
+- **1.3.103** (Nov 30, 2026): weekly production release. Production takes all of /dev 1.3.102: place-based zip names (1.3.98 to 1.3.100), fewer zip copies while packing (1.3.101), and the warm Netlify reuse guard (1.3.102). Detection, terrain, and geometry are unchanged. The 1.3.89 roof repair, the detection preview, and forest=crowns or merge stay on /dev hosts only. Cars stay off.
 - **1.3.102** (Nov 24, 2026): /dev only, bug fix. A Netlify backup export that ran right after another one in the same warm function could run out of room, because Node keeps most of a finished export's memory (the second Fort Wilderness run started at 548 MB and stopped during Trees). On the 1 GB backup server, a run that leaves the function above 3/8 of its memory now exits it once the result is saved, so the next export starts fresh; the platform's retry finds the job finished and does nothing. A run that still starts in a large function exits before it begins so the job is retried cold, at most twice. Fly, the benches, and roomy hosts are unchanged. The Netlify heartbeat also reports which run of the function it is and its starting memory.
 - **1.3.101** (Nov 24, 2026): /dev only, bug fix. Packing the export zip holds fewer copies of it: the zip is written into one buffer (it was built entry by entry and then joined again), the OpenIntent JSON is kept as bytes only, and a background job drops the base64 response once it has the zip. Same zip bytes. The Netlify heartbeat also reports the kernel's peak memory, because a long synchronous stage hid its own peak from the sampled one. Production gets this in the Nov 30 weekly release.
 - **1.3.100** (Nov 24, 2026): /dev only. An unsearched export keeps the enclosing resort or park in the zip name when the slower of the two place lookups fills the 2 second budget. 1.3.99 could fall back to coordinates in that case. Production gets this in the Nov 30 weekly release.
