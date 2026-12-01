@@ -105,6 +105,14 @@ function heapLimitMb() {
   }
 }
 
+function trimStatsSafe() {
+  try {
+    return require("./heap-trim").trimStats();
+  } catch {
+    return null;
+  }
+}
+
 // Netlify runs this process has started, and its RSS when this one began:
 // a warm function reused after a heavy export shows here (1.3.102).
 let processRuns = 0;
@@ -149,9 +157,11 @@ function startNetlifyBeat(jobId, attempt) {
             startRssMb,
             heapMb: Math.round(mem.heapUsed / 1e6),
             limitMb: require("./host-memory").functionMemoryMb() || null,
-            // Node and the V8 heap limit on this function (1.3.104).
+            // Node and V8 heap limit on this function, and the stage-edge
+            // pool trims this run (1.3.104).
             node: process.version,
             heapLimitMb: heapLimitMb(),
+            trim: trimStatsSafe(),
             open,
           },
         });

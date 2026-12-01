@@ -130,16 +130,27 @@ function elapsedSec(clock, t) {
   return ((t - t0) / 1000).toFixed(1);
 }
 
+/** Stage edges on a small host empty V8's freed-page pool (heap-trim.js). */
+function trimAtEdge() {
+  try {
+    require("./heap-trim").trimHeapPool();
+  } catch (_) {
+    /* a missing file in a worker bundle keeps the export */
+  }
+}
+
 function logSubstage(event, name, extra) {
   let line = "substage " + event + " " + name;
   if (extra) line += " " + extra;
   process.stderr.write(line + "\n");
+  trimAtEdge();
 }
 
 function logSource(event, name, extra) {
   let line = "source " + event + " " + name;
   if (extra) line += " " + extra;
   process.stderr.write(line + "\n");
+  trimAtEdge();
 }
 
 /**

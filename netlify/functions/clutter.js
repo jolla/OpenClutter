@@ -160,7 +160,7 @@ async function flushProgress() {
 
 async function runBackgroundExport(event, onProgress) {
   const ctx = { background: true, onProgress, tail: Promise.resolve() };
-  const result = await exportAls.run(ctx, () => handleClutter(event));
+  const result = await require("../lib/heap-trim").withHeapTrim(() => exportAls.run(ctx, () => handleClutter(event)));
   if (ctx.tail) await ctx.tail;
   return result;
 }
