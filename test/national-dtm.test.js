@@ -15,7 +15,7 @@ test("sources by frame center", () => {
   const ids = (f) => nd.nationalDtmSources(f).map((s) => s.id);
   assert.deepStrictEqual(ids({ west: 3.22, south: 51.205, east: 3.23, north: 51.212 }), ["flanders", "ahn"]);
   assert.deepStrictEqual(ids({ west: 4.876, south: 52.368, east: 4.886, north: 52.379 }), ["ahn"]);
-  assert.deepStrictEqual(ids({ west: -1.26, south: 51.75, east: -1.25, north: 51.756 }), ["ea-england"]);
+  assert.deepStrictEqual(ids({ west: -1.26, south: 51.75, east: -1.25, north: 51.756 }), ["ea-england-cog", "ea-england"]);
   assert.deepStrictEqual(ids({ west: 14.41, south: 50.08, east: 14.42, north: 50.09 }), []);
   assert.deepStrictEqual(ids({ west: -87.92, south: 42.89, east: -87.91, north: 42.9 }), []);
 });
@@ -40,8 +40,8 @@ test("England boxes leave Ireland, Northern Ireland and Wales west of 3.7 W out"
   assert.deepStrictEqual(ids({ west: -6.27, south: 53.34, east: -6.25, north: 53.35 }), []); // Dublin
   assert.deepStrictEqual(ids({ west: -5.94, south: 54.59, east: -5.92, north: 54.6 }), []); // Belfast
   assert.deepStrictEqual(ids({ west: -4.09, south: 52.41, east: -4.07, north: 52.42 }), []); // Aberystwyth
-  assert.deepStrictEqual(ids({ west: -5.55, south: 50.11, east: -5.53, north: 50.12 }), ["ea-england"]); // Penzance
-  assert.deepStrictEqual(ids({ west: -3.1, south: 54.44, east: -3.08, north: 54.45 }), ["ea-england"]); // Langdale
+  assert.deepStrictEqual(ids({ west: -5.55, south: 50.11, east: -5.53, north: 50.12 }), ["ea-england-cog", "ea-england"]); // Penzance
+  assert.deepStrictEqual(ids({ west: -3.1, south: 54.44, east: -3.08, north: 54.45 }), ["ea-england-cog", "ea-england"]); // Langdale
 });
 
 test("Finland: TM35FIN matches EPSG:3067 and names the NLS sheet", () => {
@@ -142,4 +142,81 @@ test("zip credits name the national bare-earth source", () => {
   const us = attributionTxt({ demKind: "bare-earth", demSource: "USGS 3DEP", openclutterVersion: "9.9.9" });
   assert.match(us, /Terrain on this export: USGS 3DEP\./);
   for (const s of nd.SOURCES) assert.ok(s.license && /^https:\/\//.test(s.infoUrl), s.id);
+});
+
+test("England: National Grid maths and EA 5 km tile names", () => {
+  const [e, n] = nd.bng(-1.2559, 51.752);
+  assert.ok(Math.abs(e - 451462.574) < 0.5 && Math.abs(n - 206184.744) < 0.5, e + " " + n);
+  const [e2, n2] = nd.bng(-3.0, 54.45);
+  assert.ok(Math.abs(e2 - 335256.4) < 0.5 && Math.abs(n2 - 506527.7) < 0.5, e2 + " " + n2);
+  assert.strictEqual(nd.bngTileName(451462, 206184), "SP50nw");
+  assert.strictEqual(nd.bngTileName(530000, 180000), "TQ38sw");
+  assert.strictEqual(nd.bngTileName(300000, 100000), "ST00sw");
+  assert.strictEqual(nd.bngTileName(100000, 10000), "SW01sw");
+  assert.strictEqual(nd.bngTileName(659999, 319999), "TG51ne");
+  assert.strictEqual(nd.gbTileUrl("SP50nw"), "https://data.source.coop/rebalance-earth/ea-dem/DTM/DEFLATE/SP50nw_DTM_1m.tif");
+  // a frame over a tile corner touches four tiles
+  assert.strictEqual(nd.bngTiles({ minE: 454990, maxE: 455010, minN: 204990, maxN: 205010 }).length, 4);
+});
+
+test("England COG read: windows become a lattice, a missing tile is skipped, nodata is a hole", async () => {
+  const frame = { west: -1.262, south: 51.751, east: -1.25, north: 51.757 };
+  const opened = [];
+  const openTiff = async (url) => {
+    opened.push(url);
+    const name = url.split("/").pop().slice(0, 6);
+    if (name !== "SP50nw") throw new Error("http 404");
+    const west = 450000;
+    const top = 210000;
+    return {
+      async getImage() {
+        return {
+          getWidth: () => 5000,
+          getHeight: () => 5000,
+          async readRasters({ window }) {
+            const [x0, y0, x1, y1] = window;
+            const w = x1 - x0;
+            const h = y1 - y0;
+            const d = new Float32Array(w * h);
+            for (let y = 0; y < h; y++) {
+              for (let x = 0; x < w; x++) {
+                const E = west + x0 + x;
+                d[y * w + x] = E % 100 < 3 ? -3.4028234663852886e38 : 60 + (E - west) / 100;
+              }
+            }
+            return [d];
+          },
+        };
+      },
+    };
+  };
+  const got = await nd.fetchNationalDtmSamples(frame, { sampleCount: 576, fineGridSide: 64, openTiff });
+  assert.ok(got, "read");
+  assert.strictEqual(got.source.id, "ea-england-cog");
+  assert.ok(got.samples.length >= 0.85 * 576);
+  for (const s of got.samples) {
+    const [E] = nd.bng(s.lon, s.lat);
+    assert.ok(Math.abs(s.z - (60 + (E - 450000) / 100)) < 0.3, "lattice z " + s.z);
+  }
+  assert.ok(got.fine && got.fine.z.every((v) => v > 59 && v < 80));
+  assert.ok(opened.every((u) => /^https:\/\/data\.source\.coop\/rebalance-earth\/ea-dem\/DTM\/DEFLATE\/SP50(nw|ne)_DTM_1m\.tif$/.test(u)));
+});
+
+test("England COG read: all tiles missing or a frame past the cap returns null", async () => {
+  const frame = { west: -1.262, south: 51.751, east: -1.25, north: 51.757 };
+  const miss = await nd.fetchNationalDtmSamples(frame, {
+    sampleCount: 576,
+    fetchFn: async () => ({ ok: false, status: 429 }),
+    openTiff: async () => {
+      throw new Error("http 404");
+    },
+  });
+  assert.strictEqual(miss, null);
+  let calls = 0;
+  const big = await nd.fetchNationalDtmSamples(
+    { west: -1.3, south: 51.7, east: -1.2, north: 51.8 },
+    { sampleCount: 576, fetchFn: async () => ({ ok: false, status: 429 }), openTiff: async () => { calls++; throw new Error("no"); } }
+  );
+  assert.strictEqual(big, null);
+  assert.strictEqual(calls, 0);
 });

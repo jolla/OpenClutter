@@ -11,8 +11,11 @@
  *     voor gratis hergebruik, attribution "Bron: Digitaal Vlaanderen").
  *   Netherlands: AHN DTM 0.5 m via PDOK, WCS 2.0.1 (CC0). Holes under
  *     buildings and water are nodata.
- *   England: Environment Agency LIDAR Composite DTM 1 m, WCS 2.0.1 (Open
- *     Government Licence). England only: Wales, Scotland, Northern Ireland
+ *   England: Environment Agency LIDAR Composite DTM 1 m (Open Government
+ *     Licence). Read first as 5 km Cloud Optimized GeoTIFF tiles, an OGL copy
+ *     on Source Cooperative (Rebalance Earth), by HTTP range, no key. The EA's
+ *     own WCS GetCoverage is the second try; it answers 429 at present.
+ *     England only: Wales, Scotland, Northern Ireland
  *     and Ireland are outside it, so its boxes stop east of the Irish Sea.
  *   Finland: National Land Survey elevation model 2 m (CC BY 4.0), the
  *     6 x 6 km TM35FIN GeoTIFF sheets on the CSC Funet mirror. No key; the
@@ -306,6 +309,189 @@ function fillHoles(z, cols, rows) {
   }
 }
 
+/* ---- England: Ordnance Survey National Grid (EPSG:27700) and the 5 km COG tiles ---- */
+
+const GB_COG_BASE = "https://data.source.coop/rebalance-earth/ea-dem/DTM/DEFLATE/";
+const GB_PX_M = 1;
+const GB_TILE_M = 5000;
+const GB_NODATA_MIN = -1e30;
+/** Window cap: about a 2.4 km square at 1 m (24 MB of float32). A larger frame keeps GLO-30. */
+const GB_MAX_PX = 6000000;
+
+/**
+ * WGS84 (ETRS89) lon/lat to OSGB36 National Grid metres. Helmert datum shift
+ * (OS published parameters) then Transverse Mercator on Airy 1830. The shift
+ * is good to a few metres against OSTN15, which is fine for a terrain lattice.
+ */
+function bng(lon, lat) {
+  const rad = Math.PI / 180;
+  const a1 = 6378137;
+  const f1 = 1 / 298.257223563;
+  const e1 = 2 * f1 - f1 * f1;
+  const ph = lat * rad;
+  const la = lon * rad;
+  const nu1 = a1 / Math.sqrt(1 - e1 * Math.sin(ph) ** 2);
+  const x1 = nu1 * Math.cos(ph) * Math.cos(la);
+  const y1 = nu1 * Math.cos(ph) * Math.sin(la);
+  const z1 = nu1 * (1 - e1) * Math.sin(ph);
+  // WGS84 to OSGB36 (inverse of the published OSGB36 to WGS84 values).
+  const tx = -446.448;
+  const ty = 125.157;
+  const tz = -542.06;
+  const sc = 20.4894e-6;
+  const rx = (-0.1502 / 3600) * rad;
+  const ry = (-0.247 / 3600) * rad;
+  const rz = (-0.8421 / 3600) * rad;
+  const x2 = tx + (1 + sc) * x1 - rz * y1 + ry * z1;
+  const y2 = ty + rz * x1 + (1 + sc) * y1 - rx * z1;
+  const z2 = tz - ry * x1 + rx * y1 + (1 + sc) * z1;
+  const a = 6377563.396;
+  const b = 6356256.909;
+  const e2 = 1 - (b * b) / (a * a);
+  const p = Math.sqrt(x2 * x2 + y2 * y2);
+  let phi = Math.atan2(z2, p * (1 - e2));
+  for (let i = 0; i < 6; i++) {
+    const nu = a / Math.sqrt(1 - e2 * Math.sin(phi) ** 2);
+    phi = Math.atan2(z2 + e2 * nu * Math.sin(phi), p);
+  }
+  const lam = Math.atan2(y2, x2);
+  const F0 = 0.9996012717;
+  const phi0 = 49 * rad;
+  const lam0 = -2 * rad;
+  const N0 = -100000;
+  const E0 = 400000;
+  const n = (a - b) / (a + b);
+  const sin = Math.sin(phi);
+  const cos = Math.cos(phi);
+  const tan = Math.tan(phi);
+  const nu = a * F0 / Math.sqrt(1 - e2 * sin * sin);
+  const rho = a * F0 * (1 - e2) / Math.pow(1 - e2 * sin * sin, 1.5);
+  const eta2 = nu / rho - 1;
+  const Ma = (1 + n + (5 / 4) * n * n + (5 / 4) * n ** 3) * (phi - phi0);
+  const Mb = (3 * n + 3 * n * n + (21 / 8) * n ** 3) * Math.sin(phi - phi0) * Math.cos(phi + phi0);
+  const Mc = ((15 / 8) * n * n + (15 / 8) * n ** 3) * Math.sin(2 * (phi - phi0)) * Math.cos(2 * (phi + phi0));
+  const Md = (35 / 24) * n ** 3 * Math.sin(3 * (phi - phi0)) * Math.cos(3 * (phi + phi0));
+  const M = b * F0 * (Ma - Mb + Mc - Md);
+  const I = M + N0;
+  const II = (nu / 2) * sin * cos;
+  const III = (nu / 24) * sin * cos ** 3 * (5 - tan * tan + 9 * eta2);
+  const IIIA = (nu / 720) * sin * cos ** 5 * (61 - 58 * tan * tan + tan ** 4);
+  const IV = nu * cos;
+  const V = (nu / 6) * cos ** 3 * (nu / rho - tan * tan);
+  const VI = (nu / 120) * cos ** 5 * (5 - 18 * tan * tan + tan ** 4 + 14 * eta2 - 58 * tan * tan * eta2);
+  const dl = lam - lam0;
+  const N = I + II * dl ** 2 + III * dl ** 4 + IIIA * dl ** 6;
+  const E = E0 + IV * dl + V * dl ** 3 + VI * dl ** 5;
+  return [E, N];
+}
+
+const GB_LETTERS = "ABCDEFGHJKLMNOPQRSTUVWXYZ";
+
+/** EA 5 km tile name for a National Grid point, e.g. SP50nw (10 km square, then ne/nw/se/sw). */
+function bngTileName(E, N) {
+  const e100 = Math.floor(E / 100000);
+  const n100 = Math.floor(N / 100000);
+  if (e100 < 0 || e100 > 6 || n100 < 0 || n100 > 12) return null;
+  const l1 = 19 - n100 - ((19 - n100) % 5) + Math.floor((e100 + 10) / 5);
+  const l2 = (((19 - n100) * 5) % 25) + (e100 % 5);
+  const eIn = E - e100 * 100000;
+  const nIn = N - n100 * 100000;
+  const e10 = Math.floor(eIn / 10000);
+  const n10 = Math.floor(nIn / 10000);
+  return (
+    GB_LETTERS[l1] + GB_LETTERS[l2] + e10 + n10 + (nIn % 10000 >= 5000 ? "n" : "s") + (eIn % 10000 >= 5000 ? "e" : "w")
+  );
+}
+
+function bngBox(frame) {
+  let minE = Infinity;
+  let maxE = -Infinity;
+  let minN = Infinity;
+  let maxN = -Infinity;
+  for (let i = 0; i <= 4; i++) {
+    for (let j = 0; j <= 4; j++) {
+      const [E, N] = bng(
+        +frame.west + (i / 4) * (+frame.east - +frame.west),
+        +frame.south + (j / 4) * (+frame.north - +frame.south)
+      );
+      minE = Math.min(minE, E);
+      maxE = Math.max(maxE, E);
+      minN = Math.min(minN, N);
+      maxN = Math.max(maxN, N);
+    }
+  }
+  return { minE: minE - 4, maxE: maxE + 4, minN: minN - 4, maxN: maxN + 4 };
+}
+
+function bngTiles(box) {
+  const out = [];
+  const e0 = Math.floor(box.minE / GB_TILE_M) * GB_TILE_M;
+  const n0 = Math.floor(box.minN / GB_TILE_M) * GB_TILE_M;
+  for (let e = e0; e < box.maxE; e += GB_TILE_M) {
+    for (let n = n0; n < box.maxN; n += GB_TILE_M) {
+      const name = bngTileName(e + GB_TILE_M / 2, n + GB_TILE_M / 2);
+      if (name) out.push({ name, west: e, top: n + GB_TILE_M });
+    }
+  }
+  return out;
+}
+
+function gbTileUrl(name) {
+  return GB_COG_BASE + name + "_DTM_1m.tif";
+}
+
+/**
+ * England: the frame's window from each 5 km EA LIDAR Composite DTM tile, a
+ * Cloud Optimized GeoTIFF (OGL v3.0 copy on Source Cooperative), read by HTTP
+ * range so only the 512 px blocks under the frame come down. Replaces the EA
+ * WCS GetCoverage, which answers 429. A tile that is missing (sea, outside
+ * England) is skipped; null when nothing was read or the frame is too large.
+ */
+async function readEngland(frame, signal, opts) {
+  const box = bngBox(frame);
+  if (((box.maxE - box.minE) / GB_PX_M) * ((box.maxN - box.minN) / GB_PX_M) > GB_MAX_PX) return null;
+  const tiles = bngTiles(box);
+  if (!tiles.length || tiles.length > 4) return null;
+  const open =
+    (opts && opts.openTiff) ||
+    ((url, sig) => ((opts && opts.geotiff) || require("geotiff")).fromUrl(url, { allowFullFile: false }, sig));
+  const patches = [];
+  await Promise.all(
+    tiles.map(async (t) => {
+      try {
+        const tiff = await open(gbTileUrl(t.name), signal);
+        const image = await tiff.getImage();
+        const x0 = Math.max(0, Math.floor((box.minE - t.west) / GB_PX_M));
+        const x1 = Math.min(image.getWidth(), Math.ceil((box.maxE - t.west) / GB_PX_M));
+        const y0 = Math.max(0, Math.floor((t.top - box.maxN) / GB_PX_M));
+        const y1 = Math.min(image.getHeight(), Math.ceil((t.top - box.minN) / GB_PX_M));
+        if (x1 <= x0 || y1 <= y0) return;
+        const [d] = await image.readRasters({ window: [x0, y0, x1, y1], interleave: false, signal });
+        patches.push({ west: t.west + x0 * GB_PX_M, top: t.top - y0 * GB_PX_M, w: x1 - x0, h: y1 - y0, d });
+      } catch (e) {
+        if (signal && signal.aborted) throw e;
+        console.warn("national dtm ea-cog " + t.name + ": " + String((e && e.message) || e).slice(0, 100));
+      }
+    })
+  );
+  if (!patches.length) return null;
+  return {
+    pxM: GB_PX_M,
+    zAt(lon, lat) {
+      const [E, N] = bng(lon, lat);
+      for (let k = 0; k < patches.length; k++) {
+        const p = patches[k];
+        const x = Math.floor((E - p.west) / GB_PX_M);
+        const y = Math.floor((p.top - N) / GB_PX_M);
+        if (x < 0 || y < 0 || x >= p.w || y >= p.h) continue;
+        const v = p.d[y * p.w + x];
+        return v > GB_NODATA_MIN && validZ(v) ? v : NaN;
+      }
+      return NaN;
+    },
+  };
+}
+
 const SOURCES = [
   {
     id: "flanders",
@@ -341,6 +527,24 @@ const SOURCES = [
         "&SCALESIZE=x(" + w + "),y(" + h + ")"
       );
     },
+  },
+  {
+    id: "ea-england-cog",
+    label: "Environment Agency LIDAR DTM 1 m (cloud-optimised tiles)",
+    credit:
+      "Environment Agency LIDAR Composite DTM 1 m, cloud-optimised copy by Rebalance Earth on Source Cooperative. " +
+      "Contains public sector information licensed under the Open Government Licence v3.0",
+    license: "Open Government Licence v3.0",
+    datum: "ODN",
+    infoUrl: "https://source.coop/rebalance-earth/ea-dem",
+    read: readEngland,
+    // Cornwall to Kent below 51.7 N (west of -5.8 is sea or Scilly), and
+    // east of -3.7 above it (Wales and the Irish Sea fall outside). Ireland
+    // and Northern Ireland are never in these boxes.
+    boxes: [
+      { west: -5.8, south: 49.85, east: 1.8, north: 51.7 },
+      { west: -3.7, south: 51.7, east: 1.8, north: 55.82 },
+    ],
   },
   {
     id: "ea-england",
@@ -498,6 +702,11 @@ module.exports = {
   tm35SheetName,
   tm35Sheets,
   tm35Box,
+  bng,
+  bngTileName,
+  bngTiles,
+  bngBox,
+  gbTileUrl,
   fiSheetUrl,
   fetchNationalDtmSamples,
   pxSides,
