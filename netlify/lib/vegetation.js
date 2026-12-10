@@ -534,10 +534,10 @@ const LEAF_DEPTH_PER_DIAM = 1.2;
  */
 // treeHeightLidar (dev): a crown's top is the p90 of the lidar canopy height
 // under its outline, not the stand or tile figure it was cut from. Needs
-// LIDAR_TOP_MIN_N samples of at least 3 m; crowns over LIDAR_TOP_MAX_M2 are
-// stand tiles and keep their height-band figure.
+// LIDAR_TOP_MIN_N samples of at least 3 m; pieces over LIDAR_TOP_MAX_M2 keep
+// their height-band figure. Stand tiles, bands and slope pieces are read too.
 const LIDAR_TOP_MIN_N = 4;
-const LIDAR_TOP_MAX_M2 = 800;
+const LIDAR_TOP_MAX_M2 = 2500;
 const LIDAR_TOP_MIN_DIFF = 1.5;
 function lidarCrownTop(ringPx, frame, heightSample) {
   if (typeof heightSample !== "function" || !ringPx || ringPx.length < 4) return null;
@@ -3479,7 +3479,7 @@ function assembleFoliage(polygonsIn, frame, buildingAabbs, affine, opts, meta) {
           if (localMat) rowArea.material = localMat;
         }
       }
-      if (exportMode.isTreeHeightLidar() && heightSample && rowArea.material && !seat.tile && !seat.slopePiece && canopyAreaM2(rowArea.ringPx, frame) <= LIDAR_TOP_MAX_M2) {
+      if (exportMode.isTreeHeightLidar() && heightSample && rowArea.material && canopyAreaM2(rowArea.ringPx, frame) <= LIDAR_TOP_MAX_M2) {
         const top = lidarCrownTop(rowArea.ringPx, frame, heightSample);
         const cur = Number(rowArea.material.top_height);
         if (top != null && !(Math.abs(top - cur) < LIDAR_TOP_MIN_DIFF)) {
@@ -3795,6 +3795,7 @@ function assembleFoliage(polygonsIn, frame, buildingAabbs, affine, opts, meta) {
 }
 
 module.exports = {
+  lidarCrownTop,
   mergeSliversWork,
   isPalmTags,
   palmCentres,
