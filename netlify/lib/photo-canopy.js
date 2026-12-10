@@ -508,6 +508,138 @@ function openGroundPatchNote(res) {
   );
 }
 
+/**
+ * Bare soil on the current photo: warm brown, tan or red clay that is
+ * smooth, lit, and not green. Stricter than the pitch class of
+ * openGroundPixel: warm by at least SOIL_WARM, saturated, mid-bright (a
+ * shadowed clay is left alone), and smooth. Grey pavement, green lawn, dark
+ * leaf litter under a crown and textured branches all fail it.
+ */
+const SOIL_MIN_Y = 85;
+const SOIL_MAX_Y = 205;
+const SOIL_WARM = 36;
+function soilPixel(r, g, b, std) {
+  if (std >= 9) return false;
+  const y = luma(r, g, b);
+  if (y < SOIL_MIN_Y || y > SOIL_MAX_Y) return false;
+  const maxc = Math.max(r, g, b);
+  const minc = Math.min(r, g, b);
+  const sat = maxc ? (maxc - minc) / maxc : 0;
+  if (sat < 0.24 || sat > 0.62) return false;
+  if (r < g + 8 || g < b + 12 || r - b < SOIL_WARM) return false;
+  return true;
+}
+
+const SOIL_CELL = 0.6;
+const SOIL_PATCH_MEAN = 0.7;
+const SOIL_PATCH_MIN_M2 = 300;
+const SOIL_LEAFY_MAX = 0.08;
+
+/**
+ * Drop lidar canopy standing on bare soil the photo shows today (/dev hosts).
+ * A flight years old can predate a graded lot, a clay road or a cleared
+ * slope. Unlike clearOpenGroundPatches this needs no leaf-on photo and no
+ * eight-year-old flight: soil is brown, smooth and lit on any photo, and a
+ * leaf-off crown over leaf litter is textured and darker, so it fails the
+ * pixel test. A cell needs SOIL_CELL of its pixels to be soil and under
+ * SOIL_LEAFY_MAX leafy; a patch of such cells needs SOIL_PATCH_MIN_M2 of
+ * connected area and a mean soil share of SOIL_PATCH_MEAN. Smaller bits stay.
+ * Mutates grid.values. Returns the counts for the stats.
+ */
+function clearBareSoilPatches(grid, photo, frame, opts) {
+  const out = { cells: 0, patches: 0, patchM2: 0, cleared: 0 };
+  if (!grid || !grid.values || !photo || !photo.data || !frame) return out;
+  if (!(photo.width === frame.imgW && photo.height === frame.imgH)) return out;
+  if (typeof grid.values === "string") grid.values = Buffer.from(grid.values, "base64");
+  const values = grid.values;
+  const gw = grid.width | 0;
+  const gh = grid.height | 0;
+  const pw = photo.width;
+  const ph = photo.height;
+  const d = photo.data;
+  const fx = pw / (+frame.east - +frame.west);
+  const fy = ph / (+frame.north - +frame.south);
+  const dLon = (+grid.east - +grid.west) / gw;
+  const dLat = (+grid.north - +grid.south) / gh;
+  const midLat = ((+grid.north + +grid.south) / 2) * (Math.PI / 180);
+  const cellM2 = dLon * 111320 * Math.cos(midLat) * (dLat * 110540);
+  const minCells = Math.max(3, Math.round(((opts && opts.minM2) || SOIL_PATCH_MIN_M2) / Math.max(cellM2, 1e-6)));
+  const share = new Float32Array(gw * gh);
+  const mark = new Uint8Array(gw * gh);
+  for (let gy = 0; gy < gh; gy++) {
+    const latN = +grid.north - gy * dLat;
+    const y0 = Math.max(0, Math.floor((+frame.north - latN) * fy));
+    const y1 = Math.min(ph - 1, Math.ceil((+frame.north - (latN - dLat)) * fy) - 1);
+    if (y1 < y0) continue;
+    for (let gx = 0; gx < gw; gx++) {
+      const i = gy * gw + gx;
+      if (!(values[i] >= CANOPY_MIN_M)) continue;
+      const lonW = +grid.west + gx * dLon;
+      const x0 = Math.max(0, Math.floor((lonW - +frame.west) * fx));
+      const x1 = Math.min(pw - 1, Math.ceil((lonW + dLon - +frame.west) * fx) - 1);
+      if (x1 < x0) continue;
+      let n = 0;
+      let soil = 0;
+      let leafy = 0;
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const k = (y * pw + x) * 4;
+          const std = boxStd(d, pw, ph, x, y);
+          n++;
+          if (soilPixel(d[k], d[k + 1], d[k + 2], std)) soil++;
+          else if (leafyPixel(d[k], d[k + 1], d[k + 2], std)) leafy++;
+        }
+      }
+      if (n < 4) continue;
+      share[i] = soil / n;
+      if (soil / n >= SOIL_CELL && leafy / n < SOIL_LEAFY_MAX) mark[i] = 1;
+    }
+  }
+  const seen = new Uint8Array(gw * gh);
+  for (let i = 0; i < mark.length; i++) {
+    if (!mark[i] || seen[i]) continue;
+    const cells = [];
+    const stack = [i];
+    seen[i] = 1;
+    let sum = 0;
+    while (stack.length) {
+      const a = stack.pop();
+      cells.push(a);
+      sum += share[a];
+      const x = a % gw;
+      const y = (a / gw) | 0;
+      if (x > 0 && mark[a - 1] && !seen[a - 1]) { seen[a - 1] = 1; stack.push(a - 1); }
+      if (x + 1 < gw && mark[a + 1] && !seen[a + 1]) { seen[a + 1] = 1; stack.push(a + 1); }
+      if (y > 0 && mark[a - gw] && !seen[a - gw]) { seen[a - gw] = 1; stack.push(a - gw); }
+      if (y + 1 < gh && mark[a + gw] && !seen[a + gw]) { seen[a + gw] = 1; stack.push(a + gw); }
+    }
+    out.cells += cells.length;
+    if (cells.length < minCells || sum / cells.length < SOIL_PATCH_MEAN) continue;
+    out.patches++;
+    out.patchM2 += cells.length * cellM2;
+    for (const c of cells) {
+      values[c] = 0;
+      out.cleared++;
+    }
+  }
+  if (out.cleared) {
+    let nz = 0;
+    for (let i = 0; i < values.length; i++) if (values[i] >= CANOPY_MIN_M) nz++;
+    grid.nonzero = nz;
+  }
+  return out;
+}
+
+function bareSoilNote(res) {
+  if (!res || !res.cleared) return "";
+  const m2 = Math.round((res.patchM2 || 0) / 10) * 10;
+  return (
+    "Left out " +
+    (m2 > 0 ? m2.toLocaleString("en-US") + " m2 of " : "") +
+    "old lidar canopy where the photo now shows bare soil."
+  );
+}
+
 /** A lidar crown piece with leafy texture on less of its outline is gone. */
 const PIECE_LEAFY_MIN = 0.2;
 
@@ -520,6 +652,9 @@ module.exports = {
   photoCanopyNote,
   clearOpenGroundPatches,
   openGroundPatchNote,
+  clearBareSoilPatches,
+  bareSoilNote,
+  soilPixel,
   PATCH_MIN_M2,
   readCells,
   leafyPixel,

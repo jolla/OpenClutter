@@ -327,6 +327,27 @@ function bareEarthDtmWanted(testHost, body) {
   return !(v === false || v === 0 || v === "0" || v === "false");
 }
 
+// Bare-soil canopy check (1.3.107): lidar canopy standing on a large patch of
+// smooth, lit, warm bare soil on the current photo (a graded lot, a clay road,
+// a cleared slope) is left out. /dev hosts only; bareSoilCanopy:false or
+// OC_BARE_SOIL_CANOPY=0 turns it off (benches use the variable for before/after).
+let bareSoilCanopy = false;
+
+function setBareSoilCanopy(on) {
+  bareSoilCanopy = !!on;
+}
+
+function isBareSoilCanopy() {
+  return bareSoilCanopy;
+}
+
+function bareSoilCanopyWanted(testHost, body) {
+  if (!testHost) return false;
+  if (process.env.OC_BARE_SOIL_CANOPY === "0") return false;
+  const v = body && body.bareSoilCanopy;
+  return !(v === false || v === 0 || v === "0" || v === "false");
+}
+
 let staleTowers = false;
 
 function setStaleTowers(on) {
@@ -572,6 +593,9 @@ module.exports = {
   forestMode,
   DEV_FOREST_DEFAULT,
   PROD_FOREST_DEFAULT,
+  setBareSoilCanopy,
+  isBareSoilCanopy,
+  bareSoilCanopyWanted,
   setStaleTowers,
   isStaleTowers,
   setStaleFootprints,

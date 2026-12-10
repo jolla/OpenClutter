@@ -243,7 +243,7 @@ const { treeHitsBuilding } = require("../lib/vegetation");
 const { supplementFootprints } = require("../lib/roof-mask");
 const { surfaceMasksFromImage, osmWaterRings, openShareSampler, clipOpenGroundRing, poleShadowContrast } = require("../lib/surface-mask");
 const { fetchLeafOnPhoto, leafOnGreenSampler } = require("../lib/leaf-on-photo");
-const { checkCanopyOnPhoto, photoCanopyNote, clearOpenGroundPatches, openGroundPatchNote, leafyShareSampler, vehicleZoneTest, zonedShareSampler } = require("../lib/photo-canopy");
+const { checkCanopyOnPhoto, photoCanopyNote, clearOpenGroundPatches, openGroundPatchNote, clearBareSoilPatches, bareSoilNote, leafyShareSampler, vehicleZoneTest, zonedShareSampler } = require("../lib/photo-canopy");
 const { steepTerrainZone } = require("../lib/steep-canopy");
 const { photoCrownRefiner, photoCrownNote, gridHeightAt } = require("../lib/photo-crowns");
 const { createWaterTest, clearWaterCanopy, dropWaterPoints } = require("../lib/water-mask");
@@ -1705,6 +1705,7 @@ async function handleClutterNorthUp(event) {
     exportMode.trueMetresWanted(true, body, event && event.queryStringParameters),
   );
   exportMode.setBareEarthDtm(exportMode.bareEarthDtmWanted(testHost, body));
+  exportMode.setBareSoilCanopy(exportMode.bareSoilCanopyWanted(testHost, body));
   // 1.3.2 adaptive terrain: native-resolution DEM and a mesh that spends the
   // paste's floors on steep ground. On for every host since 1.3.88
   // (adaptiveTerrain:false or ?adaptiveTerrain=0 turns it off).
@@ -3115,6 +3116,27 @@ async function handleClutterNorthUp(event) {
       // current (golf bunkers are not a clearing). Orchards and woods stay;
       // only the clearing is removed.
       const lidarYear = /^(\d{4})/.exec(String(footprintMeta.lidarCollected || ""));
+      // Bare soil the photo shows today under canopy the flight measured at
+      // least three years ago: a graded lot, a clay road, a cleared slope.
+      // Needs a large smooth lit patch (photo-canopy clearBareSoilPatches).
+      if (
+        exportMode.isBareSoilCanopy() &&
+        lidarYear &&
+        new Date().getUTCFullYear() - +lidarYear[1] >= 3 &&
+        decoded &&
+        frame &&
+        decoded.width === frame.imgW &&
+        decoded.height === frame.imgH
+      ) {
+        try {
+          const soil = clearBareSoilPatches(chmGrid, decoded, frame);
+          footprintMeta.bareSoilPatches = soil;
+          const note = bareSoilNote(soil);
+          if (note && warnings.indexOf(note) < 0) warnings.push(note);
+        } catch {
+          // The measured canopy stands when the photo cannot be read.
+        }
+      }
       if (
         lidarYear &&
         new Date().getUTCFullYear() - +lidarYear[1] >= 8 &&
