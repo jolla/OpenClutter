@@ -4150,7 +4150,27 @@ function rooftopUnitAreas(units, buildingAreas, frame) {
     const opts = { keepShape: true, minSpanPx: 1 / mpu, spanFloorPx: 0.5 / mpu };
     const coords = ringToOi(ringPx, frame.imgW, frame.imgH, frame.mpuX, opts);
     const area = emitIfValid(makeOiArea(coords, mat), frame.imgW, frame.imgH, opts.spanFloorPx);
-    if (area) out.push(area);
+    if (!area) continue;
+    const clipRing = [];
+    for (const p of areaPts(area)) {
+      const m = pxToClipboard(p[0], p[1], frame);
+      clipRing.push([
+        Math.min(0, Math.max(-frame.widthM, m[0])),
+        Math.min(0, Math.max(-frame.lengthM, m[1])),
+      ]);
+    }
+    out.push({
+      area,
+      clip: {
+        typeId: "rtu-" + Number(mat.top_height).toFixed(1).replace(".", "_") + "-b" + Number(mat.bottom_height).toFixed(1).replace(".", "_"),
+        name: mat.name,
+        color: mat.display_color,
+        top: Number(mat.top_height),
+        bottom: Number(mat.bottom_height),
+        db: Number(mat.rf_properties.attenuation_per_m),
+        ring: clipRing,
+      },
+    });
   }
   return { areas: out, noRoof };
 }
@@ -4825,7 +4845,9 @@ function buildClutter({
     for (let i = 0; i < chunks.length; i++) used += chunks[i].areas.length;
     const room = Math.max(0, areaCap - used);
     const made = rooftopUnitAreas(got.units.slice(0, room), fp.oiAreas, frame);
-    for (let i = 0; i < made.areas.length; i++) chunks.push({ role: "outdoor", kind: "rtu", areas: [made.areas[i]] });
+    for (let i = 0; i < made.areas.length; i++) {
+      chunks.push({ role: "outdoor", kind: "rtu", areas: [made.areas[i].area], rtuClip: made.areas[i].clip });
+    }
     if (footprintMeta) footprintMeta.rooftopUnitStats = Object.assign({ placed: made.areas.length, noRoof: made.noRoof }, got.stats);
   }
   const fitted = require("./stage-clock").timeSpanSync("jsonBuild", () =>
@@ -4922,6 +4944,30 @@ function buildClutter({
   // Drop unused foliage and trunk types so a buildings-only paste cannot
   // reintroduce them.
   clip.attenuatingZones = fp.clipZones.concat(veg.clipZones);
+  // Rooftop units (dev hosts) that survived the byte trim go into the
+  // clipboard as lifted boxes: bottomEdge on the exported roof top, topEdge
+  // the unit top, 9 dB/m.
+  for (let i = 0; i < fitted.chunks.length; i++) {
+    const chunk = fitted.chunks[i];
+    const rc = chunk && chunk.kind === "rtu" ? chunk.rtuClip : null;
+    if (!rc) continue;
+    const z = clipZone(rc.typeId, rc.ring);
+    if (!z) continue;
+    if (!clip.attenuatingZoneTypes.some((t) => t && t.id === rc.typeId)) {
+      clip.attenuatingZoneTypes.push({
+        id: rc.typeId,
+        name: rc.name,
+        color: rc.color,
+        shortcutKey: "",
+        topEdge: rc.top,
+        bottomEdge: rc.bottom,
+        attenuationDbPerMeter: rc.db,
+        ituRModelEnabled: true,
+        transparencyEnabled: false,
+      });
+    }
+    clip.attenuatingZones.push(z);
+  }
   const usedZoneTypes = new Set(clip.attenuatingZones.map((z) => z && z.typeId));
   clip.attenuatingZoneTypes = clip.attenuatingZoneTypes.filter((t) => {
     if (!t || !t.id) return false;

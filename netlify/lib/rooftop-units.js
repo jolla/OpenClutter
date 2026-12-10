@@ -31,6 +31,15 @@ const FINE_TILE_CELLS = FINE_TILE * FINE_TILE;
 const FINE_MAX_TILES = 4000;
 /** A roof is read from class 6 only when at least this share of its hard returns is class 6. */
 const CLASS6_SHARE = 0.3;
+/**
+ * Tree shade or a raised roof corner: a cell within 2 m of a unit whose highest
+ * vegetation return is at least 1 m above the roof. The 2019 GA survey classes
+ * some returns on the equipment itself as high vegetation (about 5%), so only
+ * cells with no hard return count. A unit is rejected at SHADE_MIN_CELLS such
+ * cells; scattered single cells are common beside real units.
+ */
+const SHADE_CELLS = 2;
+const SHADE_MIN_CELLS = 6;
 /** A box whose cells fill less of its rectangle than this is a sprawl, not one unit. */
 const MIN_FILL = 0.45;
 const MERCATOR_R = 20037508.342789244;
@@ -106,7 +115,9 @@ function tileFor(fine, tx, ty, make) {
   z.fill(NaN);
   const z6 = new Float32Array(FINE_TILE_CELLS);
   z6.fill(NaN);
-  t = { z, z6, n: new Uint8Array(FINE_TILE_CELLS), n6: new Uint8Array(FINE_TILE_CELLS), veg: new Uint8Array(FINE_TILE_CELLS) };
+  const vz = new Float32Array(FINE_TILE_CELLS);
+  vz.fill(NaN);
+  t = { z, z6, vz, n: new Uint8Array(FINE_TILE_CELLS), n6: new Uint8Array(FINE_TILE_CELLS), veg: new Uint8Array(FINE_TILE_CELLS) };
   fine.tiles.set(key, t);
   return t;
 }
@@ -130,6 +141,7 @@ function fineIngest(fine, x, y, z, cls, ret, nret) {
   const idx = (iy - ty * FINE_TILE) * FINE_TILE + (ix - tx * FINE_TILE);
   if (veg) {
     if (t.veg[idx] < 255) t.veg[idx]++;
+    if (!(z <= t.vz[idx])) t.vz[idx] = z;
     return;
   }
   if (cls === 6) {
@@ -150,7 +162,7 @@ function fineCell(fine, ix, iy) {
   const t = tileFor(fine, tx, ty, false);
   if (!t) return null;
   const idx = (iy - ty * FINE_TILE) * FINE_TILE + (ix - tx * FINE_TILE);
-  return { z: t.z[idx], n: t.n[idx], z6: t.z6[idx], n6: t.n6[idx], veg: t.veg[idx] };
+  return { z: t.z[idx], n: t.n[idx], z6: t.z6[idx], n6: t.n6[idx], veg: t.veg[idx], vz: t.vz[idx] };
 }
 
 function percentileOf(arr, p) {
@@ -218,6 +230,32 @@ function roofAngle(ringXY) {
     }
   }
   return angle;
+}
+
+/** Cells within SHADE_CELLS of the unit box that hold a canopy return at unit height. */
+function vegNearUnit(fine, u) {
+  const [r0, r1, c0, c1] = u.bounds;
+  const [ix0, iy0, nx, ny] = u.lattice;
+  const roofRef = u.roofRef;
+  const unitTop = roofRef + u.heightM;
+  let cells = 0;
+  let high = 0;
+  // Trees beside the building sit outside the roof's bounding box, so the
+  // search reads the raster directly rather than the roof lattice.
+  for (let r = r0 - SHADE_CELLS; r <= r1 + SHADE_CELLS; r++) {
+    for (let c = c0 - SHADE_CELLS; c <= c1 + SHADE_CELLS; c++) {
+      const got = fineCell(fine, ix0 + c, iy0 + r);
+      if (!got || !got.veg || !(got.vz === got.vz) || !(roofRef === roofRef)) continue;
+      if (got.vz < roofRef + 1) continue;
+      if (got.vz > unitTop + 0.5) high++;
+      // A vegetation return in a cell that also has a hard return is the
+      // equipment itself misclassified (the 2019 GA survey does this); a
+      // cell that is vegetation only is canopy.
+      if (got.n6 > 0 || got.n > 0) continue;
+      cells++;
+    }
+  }
+  return { cells, high };
 }
 
 function unitBox(cells, nx, x0, y0, cell, angle) {
@@ -467,6 +505,15 @@ function unitsOnRoof(fine, ringLL, stats) {
     }
     if (!ringN || ringOut > RING_OUTSIDE_MAX * ringN) continue;
     if (ringSeen < RING_SEEN_MIN * ringN || ringRoof < RING_ROOF_MIN * ringSeen) continue;
+    const ringRefs = [];
+    for (let r = Math.max(0, r0 - RING_CELLS); r <= Math.min(ny - 1, r1 + RING_CELLS); r++) {
+      for (let c = Math.max(0, c0 - RING_CELLS); c <= Math.min(nx - 1, c1 + RING_CELLS); c++) {
+        const j = r * nx + c;
+        if (label[j] === next || !core[j]) continue;
+        if (res[j] === res[j] && Math.abs(res[j]) <= RING_ROOF_TOL_M) ringRefs.push(z[j]);
+      }
+    }
+    const roofRef = ringRefs.length ? percentileOf(ringRefs, 0.5) : NaN;
     const h = Math.min(UNIT_TOP_CAP_M, Math.round(percentileOf(hs, 0.9) * 10) / 10);
     if (!(h >= MIN_UNIT_M)) continue;
     const box = unitBox(cells, nx, x0, y0, cell, angle);
@@ -478,6 +525,8 @@ function unitsOnRoof(fine, ringLL, stats) {
       areaM2: cells.length,
       points: pts,
       bounds: [r0, r1, c0, c1],
+      lattice: [ix0, iy0, nx, ny],
+      roofRef,
       sides: [Math.round(box.sideU / cell * 10) / 10, Math.round(box.sideV / cell * 10) / 10],
     });
   }
@@ -497,8 +546,23 @@ function unitsOnRoof(fine, ringLL, stats) {
     }
     if (!piece) keep.push(a);
   }
-  for (let i = 0; i < keep.length; i++) delete keep[i].bounds;
-  return keep;
+  const out = [];
+  for (let i = 0; i < keep.length; i++) {
+    const u = keep[i];
+    const vg = vegNearUnit(fine, u);
+    const veg = vg.cells;
+    u.vegNear = veg;
+    u.vegHigh = vg.high;
+    delete u.lattice;
+    delete u.bounds;
+    delete u.roofRef;
+    if (veg >= SHADE_MIN_CELLS) {
+      if (stats) stats.treeShade = (stats.treeShade | 0) + 1;
+      continue;
+    }
+    out.push(u);
+  }
+  return out;
 }
 
 /**
@@ -507,7 +571,7 @@ function unitsOnRoof(fine, ringLL, stats) {
  * keeps the ones that block the most.
  */
 function detectRooftopUnits(fine, roofs, opts) {
-  const stats = { roofs: 0, sparse: 0, notFlat: 0, units: 0, capped: 0 };
+  const stats = { roofs: 0, sparse: 0, notFlat: 0, units: 0, treeShade: 0, capped: 0 };
   const out = [];
   if (!fine || !fine.tiles || !fine.tiles.size || !Array.isArray(roofs)) return { units: out, stats };
   for (let i = 0; i < roofs.length; i++) {

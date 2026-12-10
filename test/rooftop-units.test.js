@@ -107,3 +107,104 @@ test("rooftop units: dev hosts only, and off by request or variable", () => {
     delete process.env.OC_ROOFTOP_UNITS;
   }
 });
+
+test("rooftop units: a unit beside a cluster of vegetation-only cells at unit height is left out", () => {
+  const frame = { west: LON - 0.001, south: LAT - 0.001, east: LON + 0.001, north: LAT + 0.001 };
+  const sw = merc(frame.west, frame.south);
+  const fine = R.makeFineRaster(frame, sw[0], sw[1]);
+  const ring = [
+    [LON, LAT],
+    [LON + 60 / M_LON, LAT],
+    [LON + 60 / M_LON, LAT + 40 / M_LAT],
+    [LON, LAT + 40 / M_LAT],
+    [LON, LAT],
+  ];
+  const units = [
+    [20, 15, 24, 18],
+    [40, 24, 44, 27],
+  ];
+  // A tree canopy just north of the second unit, with no roof returns under it.
+  const canopy = (x, y) => x >= 39 && x < 45 && y >= 28 && y < 31;
+  for (let x = 0.25; x < 60; x += 0.5) {
+    for (let y = 0.25; y < 40; y += 0.5) {
+      const xy = merc(LON + x / M_LON, LAT + y / M_LAT);
+      if (canopy(x, y)) {
+        R.fineIngest(fine, xy[0], xy[1], 347.5, 5, 1, 2);
+        continue;
+      }
+      let z = 345;
+      for (const b of units) if (x >= b[0] && x < b[2] && y >= b[1] && y < b[3]) z += 2;
+      R.fineIngest(fine, xy[0], xy[1], z, 6, 1, 1);
+    }
+  }
+  const got = R.detectRooftopUnits(fine, [ring]);
+  assert.strictEqual(got.units.length, 1);
+  assert.strictEqual(got.stats.treeShade, 1);
+  const cx = got.units[0].ring.reduce((s, p) => s + p[0], 0) / got.units[0].ring.length;
+  assert.ok(cx < LON + 30 / M_LON);
+});
+
+test("rooftop units: OpenIntent and the clipboard both carry the unit lifted onto the exported roof (dev flag)", () => {
+  const { buildClutter } = require("../netlify/lib/pipeline");
+  const { geoFrame } = require("../netlify/lib/geo-frame");
+  const frame = geoFrame({ west: LON - 0.0006, south: LAT - 0.0005, east: LON + 0.0006, north: LAT + 0.0005 });
+  const ring = [
+    [LON, LAT],
+    [LON + 60 / M_LON, LAT],
+    [LON + 60 / M_LON, LAT + 40 / M_LAT],
+    [LON, LAT + 40 / M_LAT],
+    [LON, LAT],
+  ];
+  const sw = merc(frame.west, frame.south);
+  const fine = R.makeFineRaster(frame, sw[0], sw[1]);
+  for (let x = 0.25; x < 60; x += 0.5) {
+    for (let y = 0.25; y < 40; y += 0.5) {
+      const on = x >= 20 && x < 26 && y >= 15 && y < 19;
+      const xy = merc(LON + x / M_LON, LAT + y / M_LAT);
+      R.fineIngest(fine, xy[0], xy[1], on ? 347 : 345, 6, 1, 1);
+    }
+  }
+  const gj = {
+    type: "FeatureCollection",
+    features: [{ type: "Feature", properties: { height: 9 }, geometry: { type: "Polygon", coordinates: [ring] } }],
+  };
+  const run = () =>
+    buildClutter({
+      frame,
+      footprintsGeojson: gj,
+      treePoints: [],
+      name: "Roof test",
+      imgBuf: Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
+      roofFine: fine,
+    });
+  exportMode.setRooftopUnits(false);
+  const off = run();
+  const rtuNames = (b) => b.openintent.floorplans[0].attenuation_areas.filter((a) => /^Rooftop unit /.test(a.area_material.name));
+  assert.strictEqual(rtuNames(off).length, 0);
+  assert.strictEqual(off.clipboard.attenuatingZoneTypes.filter((t) => /^rtu-/.test(t.id)).length, 0);
+
+  exportMode.setRooftopUnits(true);
+  try {
+    const on = run();
+    const areas = rtuNames(on);
+    assert.strictEqual(areas.length, 1);
+    const m = areas[0].area_material;
+    assert.strictEqual(m.rf_properties.attenuation_per_m, 9);
+    assert.ok(m.bottom_height > 2);
+    assert.ok(Math.abs(m.top_height - m.bottom_height - 2) < 0.15);
+    const roofs = on.openintent.floorplans[0].attenuation_areas.filter((a) => /^Building/.test(a.area_material.name));
+    assert.ok(roofs.some((a) => Math.abs(a.area_material.top_height - m.bottom_height) < 0.05));
+    const types = on.clipboard.attenuatingZoneTypes.filter((t) => /^rtu-/.test(t.id));
+    assert.strictEqual(types.length, 1);
+    assert.strictEqual(types[0].name, m.name);
+    assert.strictEqual(types[0].bottomEdge, m.bottom_height);
+    assert.strictEqual(types[0].topEdge, m.top_height);
+    assert.strictEqual(types[0].attenuationDbPerMeter, 9);
+    const zones = on.clipboard.attenuatingZones.filter((z) => z.typeId === types[0].id);
+    assert.strictEqual(zones.length, 1);
+    assert.ok(zones[0].area.coordinates[0].length >= 4);
+    assert.strictEqual(on.stats.rooftopUnits, 1);
+  } finally {
+    exportMode.setRooftopUnits(false);
+  }
+});
