@@ -51,7 +51,11 @@ const ROOT = path.join(__dirname, "..");
 const OUT = process.env.SITETYPE_BENCH_DIR || path.join(os.tmpdir(), "sitetype-bench");
 process.env.CANOPY_BENCH_DIR = OUT;
 process.env.CANOPY_BENCH_ART = process.env.CANOPY_BENCH_ART || path.join(OUT, "art");
-const SITES = JSON.parse(fs.readFileSync(path.join(ROOT, "bench/sitetype-sites.json"), "utf8"));
+// SITETYPE_SITES_FILE (or --sites-file) swaps in another registry, for example
+// bench/sitetype-sites-extra.json: sites scored alongside the gate set without
+// joining it, so the st12 gate mean and its thresholds stay as they were.
+const SITES_FILE = process.env.SITETYPE_SITES_FILE || arg("--sites-file") || path.join(ROOT, "bench/sitetype-sites.json");
+const SITES = JSON.parse(fs.readFileSync(path.resolve(SITES_FILE), "utf8"));
 const { esriContentExtent, geoFrame, imagePxToLl, llToPx } = require("../netlify/lib/geo-frame");
 const { fetchUsgsLidar, groundAt, mercator, rankProjects } = require("../netlify/lib/usgs-lidar");
 const { isVegetationOiName } = require("../netlify/lib/materials");

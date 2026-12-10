@@ -37,7 +37,7 @@ const { isTrunkOiName, isUnderstoryOiName, isVegetationOiName, standUnderstoryM 
 const { coniferPixel, openGroundPixel, localStd } = require("../netlify/lib/surface-mask");
 
 const ROOT = path.join(__dirname, "..");
-const SITES = JSON.parse(fs.readFileSync(path.join(ROOT, "bench/canopy-sites.json"), "utf8"));
+const SITES = JSON.parse(fs.readFileSync(path.resolve(process.env.CANOPY_SITES_FILE || path.join(ROOT, "bench/canopy-sites.json")), "utf8"));
 const OUT = process.env.CANOPY_BENCH_DIR || path.join(os.tmpdir(), "canopy-bench");
 const ART = process.env.CANOPY_BENCH_ART || "/opt/cursor/artifacts/canopy-bench";
 
