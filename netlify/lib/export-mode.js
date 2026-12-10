@@ -542,12 +542,36 @@ function haminaEnvironmentWanted(testHost, body, query) {
 }
 
 /** A prototype switch: only on /dev hosts, and only when asked for. */
+// Rooftop units: boxes the lidar measures 1 to 6 m above a flat roof (HVAC
+// cabinets, fan housings, small penthouses) become short metal objects lifted
+// onto that roof. /dev hosts only; rooftopUnits:false or OC_ROOFTOP_UNITS=0
+// turns it off (benches use the variable for before/after).
+let rooftopUnits = false;
+
+function setRooftopUnits(on) {
+  rooftopUnits = !!on;
+}
+
+function isRooftopUnits() {
+  return rooftopUnits;
+}
+
+function rooftopUnitsWanted(testHost, body) {
+  if (!testHost) return false;
+  if (process.env.OC_ROOFTOP_UNITS === "0") return false;
+  const v = body && body.rooftopUnits;
+  return !(v === false || v === 0 || v === "0" || v === "false");
+}
+
 function protoWanted(testHost, body, key, envKey) {
   if (!testHost) return false;
   return !!((body && body[key] === true) || process.env[envKey] === "1");
 }
 
 module.exports = {
+  setRooftopUnits,
+  isRooftopUnits,
+  rooftopUnitsWanted,
   setHaminaEnvironment,
   isHaminaEnvironment,
   haminaEnvironmentWanted,

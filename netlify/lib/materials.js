@@ -48,6 +48,11 @@
  *                              A custom at or under 2 m does not import, so 2.1 m.
  *   Hedge              1 dB/m  light foliage, default 2.1 m, see-through
  *   Light pole        10 dB/m  metal post, default 9 m, about 0.3 m across
+ *   Rooftop unit       9 dB/m  sheet-metal HVAC cabinet or fan box measured
+ *                              on a flat roof by the lidar (dev hosts). Always
+ *                              lifted to the roof it sits on, so a measured
+ *                              1.0 to 6.0 m thickness imports like the car
+ *                              layer and the water sheet.
  *   Water              0.1 dB/m a 0.1 m sheet. OpenIntent top_height and
  *                              bottom_height are minimum 0, so a pond cannot
  *                              sit below the floor. Hamina rejected
@@ -1180,6 +1185,7 @@ const OUTDOOR_SPECS = {
   storage: { label: "Storage", db: 3, color: "#8C8478", transparent: false },
   boat: { label: "Boat", db: 6, color: "#3E6A86", transparent: false },
   car: { label: "Car", db: 6, color: "#9AA0A6", transparent: false },
+  rtu: { label: "Rooftop unit", db: 9, color: "#6E7881", transparent: false },
 };
 
 /**
@@ -1200,8 +1206,15 @@ function specDb(kind, spec) {
 const WATER_SHEET_M = 0.1;
 /** A car layer is 1.5 m. A usual custom at or under 2 m does not import, same exception as water. */
 const CAR_LAYER_M = 1.5;
+/**
+ * A rooftop unit is a metal cabinet a metre or more tall. Like the car layer
+ * it may be under 2 m thick, because it is always lifted onto a roof, so its
+ * top height from floor is the roof plus the unit.
+ */
+const RTU_MIN_M = 1;
+const RTU_MAX_M = 6;
 
-const OUTDOOR_LABELS = "Parking|Retaining wall|Light pole|Guideway|Bridge|Trailer|Storage|Wall|Fence|Hedge|Water|Semi|Boat|Car|RV";
+const OUTDOOR_LABELS = "Rooftop unit|Parking|Retaining wall|Light pole|Guideway|Bridge|Trailer|Storage|Wall|Fence|Hedge|Water|Semi|Boat|Car|RV";
 const OUTDOOR_NAME = new RegExp("^(" + OUTDOOR_LABELS + ") (\\d+\\.\\d)$");
 const LIFTED_OUTDOOR_NAME = new RegExp("^(" + OUTDOOR_LABELS + ") (\\d+\\.\\d) @ (\\d+\\.\\d)$");
 
@@ -1221,6 +1234,7 @@ function outdoorKindFromLabel(label) {
   if (label === "Storage") return "storage";
   if (label === "Boat") return "boat";
   if (label === "Car") return "car";
+  if (label === "Rooftop unit") return "rtu";
   return "";
 }
 
@@ -1246,6 +1260,10 @@ const POLE_MAX_DRAW_M = 45;
 function outdoorHeight(kind, heightM) {
   if (kind === "water") return WATER_SHEET_M;
   if (kind === "car") return CAR_LAYER_M;
+  if (kind === "rtu") {
+    const n = Math.round(Number(heightM) * 10) / 10;
+    return n >= RTU_MIN_M && n <= RTU_MAX_M ? n : 0;
+  }
   const round = kind === "parking" ? roundBuildingHeightM : roundHeightM;
   const h = round(heightM);
   // A pole keeps a measured or tagged height from a short post to a
@@ -1277,6 +1295,8 @@ function outdoorMaterial(kind, heightM) {
     if (h !== WATER_SHEET_M) return null;
   } else if (kind === "car") {
     if (h !== CAR_LAYER_M) return null;
+  } else if (kind === "rtu") {
+    if (!(h >= RTU_MIN_M && h <= RTU_MAX_M)) return null;
   } else if (!(h > 2)) return null;
   const name = spec.label + " " + h.toFixed(1);
   if (isPoisonedOiName(name) || !isOutdoorOiName(name)) return null;
@@ -1295,6 +1315,8 @@ function liftedOutdoorMaterial(base, bottomM) {
     if (Number(parsed[2]) !== WATER_SHEET_M) return null;
   } else if (kind === "car") {
     if (Number(parsed[2]) !== CAR_LAYER_M) return null;
+  } else if (kind === "rtu") {
+    if (!(thickness >= RTU_MIN_M && thickness <= RTU_MAX_M)) return null;
   } else if (!(thickness > 2)) return null;
   const top = roundTenths(bottom + thickness);
   const mat = {

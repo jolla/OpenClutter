@@ -1706,6 +1706,7 @@ async function handleClutterNorthUp(event) {
   );
   exportMode.setBareEarthDtm(exportMode.bareEarthDtmWanted(testHost, body));
   exportMode.setBareSoilCanopy(exportMode.bareSoilCanopyWanted(testHost, body));
+  exportMode.setRooftopUnits(exportMode.rooftopUnitsWanted(testHost, body));
   // 1.3.2 adaptive terrain: native-resolution DEM and a mesh that spends the
   // paste's floors on steep ground. On for every host since 1.3.88
   // (adaptiveTerrain:false or ?adaptiveTerrain=0 turns it off).
@@ -3225,6 +3226,7 @@ async function handleClutterNorthUp(event) {
       frame,
       footprintsGeojson: { type: "FeatureCollection", features: list },
       footprints: preview,
+      roofFine: exportMode.isRooftopUnits() && padLidar && padLidar.fine ? padLidar.fine : null,
       treePoints,
       affine,
       name: body.name,

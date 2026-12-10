@@ -4108,7 +4108,55 @@ function dropPassengerCarsFromPlan(plan) {
   return plan;
 }
 
+/**
+ * Rooftop units (dev hosts) as OpenIntent areas. Each unit sits on the top of
+ * the exported building under its centre (the tallest one there), so it never
+ * floats over a model roof that is lower than the lidar roof. A unit with no
+ * exported building under it is left out.
+ */
+function rooftopUnitAreas(units, buildingAreas, frame) {
+  const { outdoorMaterial, liftedOutdoorMaterial } = require("./materials");
+  const roofs = [];
+  for (let i = 0; i < (buildingAreas || []).length; i++) {
+    const a = buildingAreas[i];
+    const pts = areaPts(a);
+    const top = Number(a && a.area_material && a.area_material.top_height);
+    if (pts.length >= 3 && top > 2) roofs.push({ pts, top, box: ringBBox(pts) });
+  }
+  const out = [];
+  let noRoof = 0;
+  for (let i = 0; i < (units || []).length; i++) {
+    const u = units[i];
+    const ringPx = u.ring.map((p) => llToPx(+p[0], +p[1], frame));
+    const open = ringPx.slice(0, -1);
+    const c = [0, 0];
+    for (const p of open) {
+      c[0] += p[0] / open.length;
+      c[1] += p[1] / open.length;
+    }
+    let top = 0;
+    for (const r of roofs) {
+      if (c[0] < r.box.minX || c[0] > r.box.maxX || c[1] < r.box.minY || c[1] > r.box.maxY) continue;
+      if (r.top > top && pointInRing(c, r.pts)) top = r.top;
+    }
+    if (!(top > 2)) {
+      noRoof++;
+      continue;
+    }
+    const base = outdoorMaterial("rtu", u.heightM);
+    const mat = base ? liftedOutdoorMaterial(base, top) : null;
+    if (!mat) continue;
+    const mpu = frame.mpuX || frame.widthM / frame.imgW;
+    const opts = { keepShape: true, minSpanPx: 1 / mpu, spanFloorPx: 0.5 / mpu };
+    const coords = ringToOi(ringPx, frame.imgW, frame.imgH, frame.mpuX, opts);
+    const area = emitIfValid(makeOiArea(coords, mat), frame.imgW, frame.imgH, opts.spanFloorPx);
+    if (area) out.push(area);
+  }
+  return { areas: out, noRoof };
+}
+
 function buildClutter({
+  roofFine,
   palmPoints,
   frame,
   footprintsGeojson,
@@ -4760,6 +4808,26 @@ function buildClutter({
   }
   for (let i = 0; i < treePieces.length; i++) chunks.push(treePieces[i]);
   for (let i = 0; i < latePieces.length; i++) chunks.push(latePieces[i]);
+  // Rooftop units rank below every tree, wall and pole: a byte trim drops
+  // them first, and they only take room the area cap has left.
+  let rooftopUnits = 0;
+  let rooftopFound = 0;
+  if (roofFine && mode.isRooftopUnits()) {
+    const roofRings = [];
+    for (let i = 0; i < featureList.length; i++) {
+      const g = featureList[i] && featureList[i].geometry;
+      const rings = g ? featureExteriorRings(g) : [];
+      for (let k = 0; k < rings.length; k++) roofRings.push(rings[k]);
+    }
+    const got = require("./rooftop-units").detectRooftopUnits(roofFine, roofRings);
+    rooftopFound = got.units.length;
+    let used = 0;
+    for (let i = 0; i < chunks.length; i++) used += chunks[i].areas.length;
+    const room = Math.max(0, areaCap - used);
+    const made = rooftopUnitAreas(got.units.slice(0, room), fp.oiAreas, frame);
+    for (let i = 0; i < made.areas.length; i++) chunks.push({ role: "outdoor", kind: "rtu", areas: [made.areas[i]] });
+    if (footprintMeta) footprintMeta.rooftopUnitStats = Object.assign({ placed: made.areas.length, noRoof: made.noRoof }, got.stats);
+  }
   const fitted = require("./stage-clock").timeSpanSync("jsonBuild", () =>
     fitChunksToJsonBudget(frame, name, imgName, chunks, packBudget, jsonSizer)
   );
@@ -4800,6 +4868,7 @@ function buildClutter({
     else if (chunk.kind === "storage") storageAreas++;
     else if (chunk.kind === "boat") boatAreas++;
     else if (chunk.kind === "mobile-home") mobileHomeAreas++;
+    else if (chunk.kind === "rtu") rooftopUnits++;
     else wallAreas++;
   }
   if (planned) {
@@ -4936,6 +5005,8 @@ function buildClutter({
     boatAreas,
     carAreas,
     mobileHomeAreas,
+    rooftopUnits,
+    rooftopUnitsFound: rooftopFound,
     areaCap,
     areaCapOverride: capIsOverride,
     openIntentJsonBytes: oiBytes.length,

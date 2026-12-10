@@ -25,6 +25,7 @@ const path = require("path");
 const crypto = require("crypto");
 const { userAgent } = require("./version");
 const exportMode = require("./export-mode");
+const { makeFineRaster, fineIngest } = require("./rooftop-units");
 
 const HEIGHT_SOURCE = "usgs-lidar";
 const EPT_BUCKET = "https://s3-us-west-2.amazonaws.com/usgs-lidar-public";
@@ -379,6 +380,7 @@ function ingestPoint(grid, x, y, z, cls, ret, nret, maxX, maxY) {
   if (!Number.isFinite(z) || !Number.isFinite(x) || !Number.isFinite(y)) return;
   if (x < grid.originX || x >= maxX || y < grid.originY || y >= maxY) return;
   if (cls === 7 || cls === 18) return;
+  if (grid.fine) fineIngest(grid.fine, x, y, z, cls, ret, nret);
   grid.counts[cls] = (grid.counts[cls] || 0) + 1;
   grid.kept++;
   const ix = Math.floor((x - grid.originX) / grid.cell);
@@ -1496,6 +1498,10 @@ async function fetchUsgsLidarWork(frame, opts) {
   const southWest = mercator(+frame.west, +frame.south);
   const northEast = mercator(+frame.east, +frame.north);
   const grid = gridFromPoints([], frame, { spacingM: plan.spacingM });
+  // Rooftop units (dev hosts): a 1 m first-return raster beside the grid.
+  if (exportMode.isRooftopUnits() && !lowMemoryCap) {
+    grid.fine = makeFineRaster(frame, grid.originX, grid.originY);
+  }
   let points = 0;
   let bytes = 0;
   let tiles = 0;
