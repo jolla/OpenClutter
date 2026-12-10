@@ -8,5 +8,15 @@
     "south": 34.0835,
     "east": -84.2625,
     "north": 34.09
+  },
+  {
+    "id": "houston-sh249-campus",
+    "name": "SH 249 Cypress Crossing office campus parcel",
+    "place": "Houston, Texas",
+    "kind": "flat-roof office campus, large roofs with rooftop mechanical units, pine and hardwood buffers",
+    "west": -95.5845,
+    "south": 29.9875,
+    "east": -95.5765,
+    "north": 29.994
   }
 ]
