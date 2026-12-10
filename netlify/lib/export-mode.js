@@ -348,6 +348,26 @@ function bareSoilCanopyWanted(testHost, body) {
   return !(v === false || v === 0 || v === "0" || v === "false");
 }
 
+// Tree height from the lidar canopy height model (1.3.108 prototype): a single
+// crown's top is the p90 of the lidar canopy height under its outline.
+// /dev hosts only; treeHeightLidar:false or OC_TREE_HEIGHT_LIDAR=0 turns it off.
+let treeHeightLidar = false;
+
+function setTreeHeightLidar(on) {
+  treeHeightLidar = !!on;
+}
+
+function isTreeHeightLidar() {
+  return treeHeightLidar;
+}
+
+function treeHeightLidarWanted(testHost, body) {
+  if (!testHost) return false;
+  if (process.env.OC_TREE_HEIGHT_LIDAR === "0") return false;
+  const v = body && body.treeHeightLidar;
+  return !(v === false || v === 0 || v === "0" || v === "false");
+}
+
 let staleTowers = false;
 
 function setStaleTowers(on) {
@@ -620,6 +640,9 @@ module.exports = {
   setBareSoilCanopy,
   isBareSoilCanopy,
   bareSoilCanopyWanted,
+  setTreeHeightLidar,
+  isTreeHeightLidar,
+  treeHeightLidarWanted,
   setStaleTowers,
   isStaleTowers,
   setStaleFootprints,

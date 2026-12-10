@@ -23,6 +23,7 @@ parentPort.on("message", (msg) => {
       mode.setScrubGaps(msg.scrubGaps === true);
       mode.setCrownStyle(msg.crownStyle === true);
       mode.setSmoothEdges(msg.smoothEdges === true);
+      mode.setTreeHeightLidar(msg.treeHeightLidar === true);
       return runTask(msg.task, msg.payload);
     })
     .then(

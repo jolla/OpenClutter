@@ -227,6 +227,7 @@ function jobMessage(id, task, payload) {
     scrubGaps: mode.isScrubGaps(),
     crownStyle: mode.isCrownStyle(),
     smoothEdges: mode.isSmoothEdges(),
+    treeHeightLidar: mode.isTreeHeightLidar(),
   };
 }
 

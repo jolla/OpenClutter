@@ -532,6 +532,41 @@ const LEAF_DEPTH_PER_DIAM = 1.2;
  * width. "conifer", "column" (a cypress: tall and under 4 m across), or
  * "broadleaf".
  */
+// treeHeightLidar (dev): a crown's top is the p90 of the lidar canopy height
+// under its outline, not the stand or tile figure it was cut from. Needs
+// LIDAR_TOP_MIN_N samples of at least 3 m; crowns over LIDAR_TOP_MAX_M2 are
+// stand tiles and keep their height-band figure.
+const LIDAR_TOP_MIN_N = 4;
+const LIDAR_TOP_MAX_M2 = 800;
+const LIDAR_TOP_MIN_DIFF = 1.5;
+function lidarCrownTop(ringPx, frame, heightSample) {
+  if (typeof heightSample !== "function" || !ringPx || ringPx.length < 4) return null;
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let y0 = Infinity;
+  let y1 = -Infinity;
+  for (const p of ringPx) {
+    if (p[0] < x0) x0 = p[0];
+    if (p[0] > x1) x1 = p[0];
+    if (p[1] < y0) y0 = p[1];
+    if (p[1] > y1) y1 = p[1];
+  }
+  const mpu = Math.max(frame.mpuX || frame.mpu || 1, 0.05);
+  const step = Math.max(1, 1.5 / mpu);
+  const vals = [];
+  for (let y = y0 + step / 2; y < y1; y += step) {
+    for (let x = x0 + step / 2; x < x1; x += step) {
+      if (!pointInRing([x, y], ringPx)) continue;
+      const ll = pxToLl(x, y, frame);
+      const v = Number(heightSample(ll[0], ll[1]));
+      if (v >= 3 && v < 80) vals.push(v);
+    }
+  }
+  if (vals.length < LIDAR_TOP_MIN_N) return null;
+  vals.sort((a, b) => a - b);
+  return vals[Math.min(vals.length - 1, Math.floor(0.9 * (vals.length - 1)))];
+}
+
 function crownForm(ringPx, frame, heightM, heightSample) {
   const area = canopyAreaM2(ringPx, frame);
   const width = 2 * Math.sqrt(Math.max(area, 0) / Math.PI);
@@ -3244,6 +3279,7 @@ function assembleFoliage(polygonsIn, frame, buildingAabbs, affine, opts, meta) {
   let spiresDropped = 0;
   let columnsReshaped = 0;
   let crownCapped = 0;
+  let lidarTops = 0;
   let regionCapped = 0;
   let tiled = 0;
   const regionCapH = plausibleTreeCapM(frame, opts && opts.buildingRings);
@@ -3441,6 +3477,18 @@ function assembleFoliage(polygonsIn, frame, buildingAabbs, affine, opts, meta) {
           const tier = String(rowArea.material.name || "").indexOf("Light") >= 0 ? "light" : "heavy";
           const localMat = materialForVegetation(localH, tier);
           if (localMat) rowArea.material = localMat;
+        }
+      }
+      if (exportMode.isTreeHeightLidar() && heightSample && rowArea.material && !seat.tile && !seat.slopePiece && canopyAreaM2(rowArea.ringPx, frame) <= LIDAR_TOP_MAX_M2) {
+        const top = lidarCrownTop(rowArea.ringPx, frame, heightSample);
+        const cur = Number(rowArea.material.top_height);
+        if (top != null && !(Math.abs(top - cur) < LIDAR_TOP_MIN_DIFF)) {
+          const tier = String(rowArea.material.name || "").indexOf("Light") >= 0 ? "light" : "heavy";
+          const mat = materialForVegetation(top, tier);
+          if (mat) {
+            rowArea.material = mat;
+            lidarTops++;
+          }
         }
       }
       let clip = null;
