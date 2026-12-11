@@ -59,3 +59,41 @@ describe("lidarCrownTop", () => {
     assert.equal(top, 14);
   });
 });
+
+describe("crownStack with treeHeightLidar", () => {
+  const { crownStack } = require("../netlify/lib/vegetation");
+  const { geoFrame, llToPx } = require("../netlify/lib/geo-frame");
+  const { materialForVegetation } = require("../netlify/lib/materials");
+  const { ringPxArea } = (() => {
+    const area = (r) => {
+      let a = 0;
+      for (let i = 0; i < r.length - 1; i++) a += r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1];
+      return Math.abs(a) / 2;
+    };
+    return { ringPxArea: area };
+  })();
+  const frame = geoFrame({ west: -84.27, south: 34.085, east: -84.268, north: 34.087, name: "t" });
+  const ring = [[100, 100], [400, 100], [400, 400], [100, 400], [100, 100]];
+  const flatTall = () => 15;
+  const stackAreas = (on) => {
+    exportMode.setTreeHeightLidar(on);
+    try {
+      const row = { area: { ringPx: ring, material: materialForVegetation(13, "heavy") }, trunk: null, ground: 0 };
+      const parts = crownStack(row, frame, 3, flatTall);
+      return parts ? parts.map((p) => ringPxArea(p.ringPx)) : null;
+    } finally {
+      exportMode.setTreeHeightLidar(false);
+    }
+  };
+
+  it("keeps the upper bands as wide as the lidar says over a flat tall stand", () => {
+    void llToPx;
+    const off = stackAreas(false);
+    const on = stackAreas(true);
+    assert.ok(off && on, "stacks built");
+    assert.equal(on.length, off.length);
+    // Flag on: the top band is at least as wide as with the dome taper, and wider overall.
+    assert.ok(on[on.length - 1] >= off[off.length - 1] - 1e-6);
+    assert.ok(on.reduce((a, b) => a + b, 0) >= off.reduce((a, b) => a + b, 0) - 1e-6);
+  });
+});

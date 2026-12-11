@@ -2715,6 +2715,10 @@ function crownStack(row, frame, want, heightSample, onUnderstory) {
   const ring = row.area && row.area.ringPx;
   if (!ring || !(want >= 2)) return null;
   const discrete = !!row.trunk;
+  // treeHeightLidar (dev): a band follows the lidar height contour as it is; a
+  // flat tall stand keeps its full width instead of tapering to the dome
+  // fractions, so the 2.6 m skirt no longer sits alone under 6 m+ canopy.
+  const lidarTaper = exportMode.isTreeHeightLidar();
   for (let n = Math.min(want, 4); n >= 2; n--) {
     const fractions = domeAreaFractions(n, discrete, row.form);
     if (fractions.length !== n) continue;
@@ -2741,7 +2745,7 @@ function crownStack(row, frame, want, heightSample, onUnderstory) {
           c &&
           ringClearsSpan(c, crownSpanFloorPx(frame)) &&
           insetStaysIn(c, prev) &&
-          ringPxArea(c) <= ringPxArea(prev) * 0.97 &&
+          (lidarTaper || ringPxArea(c) <= ringPxArea(prev) * 0.97) &&
           ringPxArea(c) >= ringPxArea(ring) * 0.06
         ) {
           shaped = c;
@@ -2750,7 +2754,7 @@ function crownStack(row, frame, want, heightSample, onUnderstory) {
           // no band keeps more than 1.6x the dome's share of the one below.
           const want = Math.min(0.9, (fractions[i] / Math.max(fractions[i - 1], 0.01)) * 1.6);
           const share = ringPxArea(c) / Math.max(ringPxArea(prev), 1e-9);
-          if (share > want) {
+          if (!lidarTaper && share > want) {
             const tight = ringForFraction(c, frame, want / share);
             if (tight && insetStaysIn(tight, prev) && ringClearsSpan(tight, crownSpanFloorPx(frame))) shaped = tight;
           }
@@ -2956,6 +2960,7 @@ function plausibleTreeCapM(frame, buildingRings) {
 }
 
 function assembleFoliage(polygonsIn, frame, buildingAabbs, affine, opts, meta) {
+
   void buildingAabbs;
   const oiAreas = [];
   const clipZones = [];
@@ -3796,6 +3801,7 @@ function assembleFoliage(polygonsIn, frame, buildingAabbs, affine, opts, meta) {
 
 module.exports = {
   lidarCrownTop,
+  crownStack,
   mergeSliversWork,
   isPalmTags,
   palmCentres,
