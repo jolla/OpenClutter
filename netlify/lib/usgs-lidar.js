@@ -1045,7 +1045,8 @@ function checkSourceHeights(features, grid, measure) {
  * against unclassified and vegetation returns in the same cells), the roof
  * reads level (p10 to p90 within RAISE_MAX_SPREAD_M), the source height is a
  * stock or tag value (RAISE_SOURCES, or none), and the gap is at least
- * RAISE_MIN_GAP_M. The raise is capped at RAISE_MAX_UP_M and the result at
+ * RAISE_MIN_GAP_M. A big roof of several tiers (2000 m2 or more) that is not level as a whole is raised to its
+ * dominant tier when half of the roof returns sit in one 1.2 m band. The raise is capped at RAISE_MAX_UP_M and the result at
  * RAISE_MAX_TOP_M. A building the flight predates reads as ground and is
  * never touched, and a taller source is never lowered here.
  */
@@ -1061,6 +1062,12 @@ const RAISE_MIN_CLASS_SHARE = 0.85;
 const RAISE_MAX_SPREAD_M = 1.2;
 const RAISE_MIN_SAMPLES = 20;
 const RAISE_MIN_AREA_M2 = 150;
+const RAISE_TIER_MIN_AREA_M2 = 2000;
+const RAISE_TIER_BAND_M = 1.2;
+const RAISE_TIER_SHARE = 0.5;
+const RAISE_TIER_OVER_M = 4;
+const RAISE_TIER_OVER_SHARE = 0.1;
+const RAISE_TIER_MIN_SAMPLES = 200;
 const RAISE_MAX_UP_M = 8;
 const RAISE_MAX_TOP_M = 30;
 
@@ -1106,6 +1113,30 @@ function ringCellCounts(grid, ring) {
 }
 
 /** The lidar roof height for a too-short source, or null when the evidence is not tight. */
+/** Top (p90) of the densest RAISE_TIER_BAND_M band of roof returns, when it holds at least RAISE_TIER_SHARE of them. */
+function dominantTierTop(zs) {
+  const sorted = zs.slice().sort((a, b) => a - b);
+  const n = sorted.length;
+  let best = 0;
+  let bestLo = 0;
+  let hi = 0;
+  for (let lo = 0; lo < n; lo++) {
+    if (hi < lo) hi = lo;
+    while (hi + 1 < n && sorted[hi + 1] - sorted[lo] <= RAISE_TIER_BAND_M) hi++;
+    if (hi - lo + 1 > best) {
+      best = hi - lo + 1;
+      bestLo = lo;
+    }
+  }
+  if (best < RAISE_TIER_MIN_SAMPLES || best / n < RAISE_TIER_SHARE) return null;
+  const band = sorted.slice(bestLo, bestLo + best);
+  const top = percentile(band, 0.9);
+  // A tower, a taller neighbour or a tree crown inside the outline reads far above the tier: not one roof.
+  let over = 0;
+  for (let i = n - 1; i >= 0 && sorted[i] > top + RAISE_TIER_OVER_M; i--) over++;
+  return over / n > RAISE_TIER_OVER_SHARE ? null : top;
+}
+
 function raisedHeightForRing(grid, ring, sourceH, strict) {
   if (ringAreaM2(ring) < RAISE_MIN_AREA_M2) return null;
   const st = ringCellCounts(grid, ring);
@@ -1117,8 +1148,16 @@ function raisedHeightForRing(grid, ring, sourceH, strict) {
   const p10 = percentile(st.zs, 0.1);
   const p75 = percentile(st.zs, 0.75);
   const p90 = percentile(st.zs, 0.9);
-  if (p10 == null || p75 == null || p90 == null || p75 - p10 > (strict ? RAISE_MODEL_MAX_SPREAD_M : RAISE_MAX_SPREAD_M)) return null;
-  const top = p90 - p75 > 1 ? p75 : p90;
+  if (p10 == null || p75 == null || p90 == null) return null;
+  let top = null;
+  if (p75 - p10 <= (strict ? RAISE_MODEL_MAX_SPREAD_M : RAISE_MAX_SPREAD_M)) {
+    top = p90 - p75 > 1 ? p75 : p90;
+  } else if (ringAreaM2(ring) >= RAISE_TIER_MIN_AREA_M2) {
+    // A big roof of several tiers (wings, a taller core, an atrium or canopy): raise only to a tier that holds
+    // at least half of the roof returns inside one RAISE_TIER_BAND_M band. A mixed or contaminated roof has none.
+    top = dominantTierTop(st.zs);
+  }
+  if (top == null) return null;
   // Ground under the roof outline where the lidar has it, else beside it; the low side the roof stands on.
   const grounds = st.grounds.length >= 2 ? st.grounds : samplesInside(grid, ring, "b").grounds;
   const ground = grounds.length >= 2 ? percentile(grounds, 0.1) : null;

@@ -81,6 +81,30 @@ describe("lidar raise of too-short source heights", () => {
     assert.equal(raiseShortHeights([building(RING, 7.62, "osm")], wavy).raised, 1);
   });
 
+  it("raises a big multi-tier roof to its dominant tier, not to the taller core or equipment", () => {
+    // 60 x 40 m: 70% of the roof at 349.8, a core 2.7 m higher on the rest.
+    const big = rect(-30, -20, 30, 20);
+    const tiers = makeGrid([-30, -20, 30, 20], (x, y) => ({ z: x > 12 ? 352.5 : 349.8, cls: 6 }));
+    const out = raiseShortHeights([building(big, 7.62, "osm")], tiers);
+    assert.equal(out.raised, 1);
+    assert.ok(out.features[0].properties.height >= 10 && out.features[0].properties.height < 12.5, "tier height " + out.features[0].properties.height);
+    // Three tiers of about a third each: no dominant tier, no raise.
+    const half = makeGrid([-30, -20, 30, 20], (x) => ({ z: x > 10 ? 356 : x > -10 ? 352.5 : 349.8, cls: 6 }));
+    assert.equal(raiseShortHeights([building(big, 7.62, "osm")], half).raised, 0);
+    // A tower inside the outline (more than 10% of the returns 4 m or more above a tier that is not the top quarter) is not one roof.
+    const tower = makeGrid([-30, -20, 30, 20], (x) => ({ z: x > 6 ? 372 : 349.8, cls: 6 }));
+    assert.equal(raiseShortHeights([building(big, 7.62, "osm")], tower).raised, 0);
+    // A small multi-tier roof keeps the single-level rule.
+    const small = makeGrid(BOX, (x) => ({ z: x > 0 ? 356 : 349.8, cls: 6 }));
+    assert.equal(raiseShortHeights([building(RING, 7.62, "osm")], small).raised, 0);
+    // A scattered roof (contaminated by trees and neighbours) has no dominant band.
+    const noisy = makeGrid([-30, -20, 30, 20], (x, y) => ({ z: 340 + ((x * 7 + y * 13) % 17), cls: 6 }));
+    assert.equal(raiseShortHeights([building(big, 7.62, "osm")], noisy).raised, 0);
+    // The tier path keeps the building-class check.
+    const trees = makeGrid([-30, -20, 30, 20], (x, y) => ({ z: x > 12 ? 356 : 349.8, cls: (x + y) % 3 === 0 ? 5 : 6 }));
+    assert.equal(raiseShortHeights([building(big, 7.62, "osm")], trees).raised, 0);
+  });
+
   it("keeps the height when the gap is under 1.5 m", () => {
     const grid = makeGrid(BOX, flatRoof);
     assert.equal(raiseShortHeights([building(RING, 9.6, "osm")], grid).raised, 0);
