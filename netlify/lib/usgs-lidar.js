@@ -1033,6 +1033,137 @@ function checkSourceHeights(features, grid, measure) {
   return { features: next, fixed };
 }
 
+/**
+ * Too-short source heights (1.3.110, dev only). checkSourceHeights lowers a
+ * model height the lidar contradicts, and fills a missing one; a stock or
+ * tag-derived height that is too SHORT (two office wings drawn at the 7.6 m
+ * Two Floor stock while the lidar reads both roofs level and about 2 m
+ * higher) was never corrected. This raises a building to the lidar roof p90
+ * above its low ground, and only when the evidence is tight: the lidar is
+ * dense on the roof (RAISE_MIN_COVER of the cells inside the outline carry
+ * building returns), the returns are mostly building class (RAISE_MIN_CLASS_SHARE
+ * against unclassified and vegetation returns in the same cells), the roof
+ * reads level (p10 to p90 within RAISE_MAX_SPREAD_M), the source height is a
+ * stock or tag value (RAISE_SOURCES, or none), and the gap is at least
+ * RAISE_MIN_GAP_M. The raise is capped at RAISE_MAX_UP_M and the result at
+ * RAISE_MAX_TOP_M. A building the flight predates reads as ground and is
+ * never touched, and a taller source is never lowered here.
+ */
+const RAISE_SOURCES = { "overture-floors": true, osm: true, "osm-part": true, nearby: true, stock: true, default: true };
+// A modelled height (Overture, Microsoft) is an estimate, not a tag, so it is raised only on a stricter roof read.
+const RAISE_MODEL_SOURCES = { overture: true, "ms-global": true };
+const RAISE_MODEL_MIN_GAP_M = 2.5;
+const RAISE_MODEL_MAX_SPREAD_M = 0.8;
+const RAISE_MODEL_MIN_CLASS_SHARE = 0.8;
+const RAISE_MIN_GAP_M = 1.5;
+const RAISE_MIN_COVER = 0.6;
+const RAISE_MIN_CLASS_SHARE = 0.85;
+const RAISE_MAX_SPREAD_M = 1.2;
+const RAISE_MIN_SAMPLES = 20;
+const RAISE_MIN_AREA_M2 = 150;
+const RAISE_MAX_UP_M = 8;
+const RAISE_MAX_TOP_M = 30;
+
+function ringCellCounts(grid, ring) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const xy = mercator(ring[i][0], ring[i][1]);
+    if (xy[0] < minX) minX = xy[0];
+    if (xy[1] < minY) minY = xy[1];
+    if (xy[0] > maxX) maxX = xy[0];
+    if (xy[1] > maxY) maxY = xy[1];
+  }
+  const x0 = Math.floor((minX - grid.originX) / grid.cell);
+  const y0 = Math.floor((minY - grid.originY) / grid.cell);
+  const x1 = Math.floor((maxX - grid.originX) / grid.cell);
+  const y1 = Math.floor((maxY - grid.originY) / grid.cell);
+  let cells = 0;
+  let withRoof = 0;
+  let nb = 0;
+  let nOther = 0;
+  const zs = [];
+  const grounds = [];
+  for (let iy = y0; iy <= y1; iy++) {
+    for (let ix = x0; ix <= x1; ix++) {
+      const rec = grid.cells.get(ix + "," + iy);
+      const c = unmercator(grid.originX + (ix + 0.5) * grid.cell, grid.originY + (iy + 0.5) * grid.cell);
+      if (!pointInRing(c[0], c[1], ring)) continue;
+      cells++;
+      if (!rec) continue;
+      if (rec.g != null) grounds.push(rec.g);
+      if (rec.b && rec.b.length) {
+        withRoof++;
+        nb += rec.b.length;
+        for (let k = 0; k < rec.b.length; k++) zs.push(rec.b[k]);
+      }
+      nOther += (rec.u ? rec.u.length : 0) + (rec.v ? rec.v.length : 0);
+    }
+  }
+  return { cells, withRoof, nb, nOther, zs, grounds };
+}
+
+/** The lidar roof height for a too-short source, or null when the evidence is not tight. */
+function raisedHeightForRing(grid, ring, sourceH, strict) {
+  if (ringAreaM2(ring) < RAISE_MIN_AREA_M2) return null;
+  const st = ringCellCounts(grid, ring);
+  if (st.cells < 4 || st.zs.length < RAISE_MIN_SAMPLES) return null;
+  if (st.withRoof / st.cells < RAISE_MIN_COVER) return null;
+  if (st.nb / (st.nb + st.nOther) < (strict ? RAISE_MODEL_MIN_CLASS_SHARE : RAISE_MIN_CLASS_SHARE)) return null;
+  // Level roof: the lower three quarters of the returns sit within the spread. The top quarter may carry
+  // rooftop units, a penthouse or a parapet, so the roof reads at p75 when p90 is that far above it, else p90.
+  const p10 = percentile(st.zs, 0.1);
+  const p75 = percentile(st.zs, 0.75);
+  const p90 = percentile(st.zs, 0.9);
+  if (p10 == null || p75 == null || p90 == null || p75 - p10 > (strict ? RAISE_MODEL_MAX_SPREAD_M : RAISE_MAX_SPREAD_M)) return null;
+  const top = p90 - p75 > 1 ? p75 : p90;
+  // Ground under the roof outline where the lidar has it, else beside it; the low side the roof stands on.
+  const grounds = st.grounds.length >= 2 ? st.grounds : samplesInside(grid, ring, "b").grounds;
+  const ground = grounds.length >= 2 ? percentile(grounds, 0.1) : null;
+  if (ground == null) return null;
+  const h = Math.round((top - ground) * 10) / 10;
+  const minGap = strict ? RAISE_MODEL_MIN_GAP_M : RAISE_MIN_GAP_M;
+  if (!(h - sourceH >= minGap)) return null;
+  const capped = Math.min(h, sourceH + RAISE_MAX_UP_M, RAISE_MAX_TOP_M);
+  return capped - sourceH >= minGap ? Math.round(capped * 10) / 10 : null;
+}
+
+function raiseShortHeights(features, grid) {
+  const source = Array.isArray(features) ? features : [];
+  const changes = [];
+  if (!grid || !grid.cells) return { features: source, raised: 0, changes };
+  const next = [];
+  for (let i = 0; i < source.length; i++) {
+    const feature = source[i];
+    const props = (feature && feature.properties) || {};
+    const h = Number(props.height) || 0;
+    const src = props.heightSource || (h > 2 ? "" : "default");
+    // A lidar height and a tower are measurements and stay; stock and tag values are raised, modelled heights only on a stricter read.
+    const strict = h > 2 && RAISE_MODEL_SOURCES[src] === true;
+    const eligible = h > 2 ? RAISE_SOURCES[src] === true || strict : true;
+    if (!feature || !eligible || h >= RAISE_MAX_TOP_M || props.heightRaised) {
+      next.push(feature);
+      continue;
+    }
+    const list = exteriorRings(feature);
+    let raised = null;
+    for (let k = 0; k < list.length && raised == null; k++) raised = raisedHeightForRing(grid, list[k], h > 2 ? h : 0, strict);
+    if (raised == null) {
+      next.push(feature);
+      continue;
+    }
+    changes.push({ index: i, from: h > 2 ? h : null, to: raised, source: src });
+    next.push(
+      Object.assign({}, feature, {
+        properties: Object.assign({}, props, { height: raised, heightSource: HEIGHT_SOURCE, heightRaised: true, heightWas: h > 2 ? h : null }),
+      })
+    );
+  }
+  return { features: next, raised: changes.length, changes };
+}
+
 function applyLidarSample(features, trees, grid) {
   const source = Array.isArray(features) ? features : [];
   const rings = coveredRings(source);
@@ -1791,6 +1922,10 @@ module.exports = {
   unmercator,
   applyLidarSample,
   checkSourceHeights,
+  raiseShortHeights,
+  ringCellCounts,
+  ringAreaM2,
+  raisedHeightForRing,
   storageYards,
   traceComponent,
   heightForRing,

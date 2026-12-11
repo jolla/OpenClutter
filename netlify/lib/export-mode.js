@@ -583,12 +583,38 @@ function rooftopUnitsWanted(testHost, body) {
   return !(v === false || v === 0 || v === "0" || v === "false");
 }
 
+// Too-short source heights raised from the lidar (1.3.110): a stock or
+// tag-derived building height that the lidar roof (dense, building class,
+// level) stands at least 1.5 m above is raised to the lidar roof height above
+// its low ground. /dev hosts only; lidarRaiseHeights:false or
+// OC_LIDAR_RAISE_HEIGHTS=0 turns it off (benches use the variable for
+// before/after).
+let lidarRaiseHeights = false;
+
+function setLidarRaiseHeights(on) {
+  lidarRaiseHeights = !!on;
+}
+
+function isLidarRaiseHeights() {
+  return lidarRaiseHeights;
+}
+
+function lidarRaiseHeightsWanted(testHost, body) {
+  if (!testHost) return false;
+  if (process.env.OC_LIDAR_RAISE_HEIGHTS === "0") return false;
+  const v = body && body.lidarRaiseHeights;
+  return !(v === false || v === 0 || v === "0" || v === "false");
+}
+
 function protoWanted(testHost, body, key, envKey) {
   if (!testHost) return false;
   return !!((body && body[key] === true) || process.env[envKey] === "1");
 }
 
 module.exports = {
+  setLidarRaiseHeights,
+  isLidarRaiseHeights,
+  lidarRaiseHeightsWanted,
   setRooftopUnits,
   isRooftopUnits,
   rooftopUnitsWanted,

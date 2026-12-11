@@ -177,7 +177,7 @@ const PARK_CONTEXT_MS = 20000;
 const { fetchBuildingDetail, shapeBuildings } = require("../lib/building-shape");
 const { oneHeavySource } = require("../lib/host-memory");
 const { dropStaleCampFootprints } = require("../lib/stale-footprints");
-const { fetchUsgsLidar, finishPartialLidar, applyLidarSample, checkSourceHeights, lidarNote, lidarStatusLine, rankProjects, heightForRing, readRooftopTiles } = require("../lib/usgs-lidar");
+const { fetchUsgsLidar, finishPartialLidar, applyLidarSample, checkSourceHeights, raiseShortHeights, lidarNote, lidarStatusLine, rankProjects, heightForRing, readRooftopTiles } = require("../lib/usgs-lidar");
 const { fuseLidarCanopy, keepLidarOpen, clearInside, clearThinLinesGrid, vehicleFeatures, lidarCanopyNote } = require("../lib/lidar-canopy");
 const exportJobs = require("../lib/export-jobs");
 const stageClock = require("../lib/stage-clock");
@@ -1736,6 +1736,7 @@ async function handleClutterNorthUp(event) {
   exportMode.setBareSoilCanopy(exportMode.bareSoilCanopyWanted(testHost, body));
   exportMode.setRooftopUnits(exportMode.rooftopUnitsWanted(testHost, body));
   exportMode.setTreeHeightLidar(exportMode.treeHeightLidarWanted(testHost, body));
+  exportMode.setLidarRaiseHeights(exportMode.lidarRaiseHeightsWanted(testHost, body));
   // 1.3.2 adaptive terrain: native-resolution DEM and a mesh that spends the
   // paste's floors on steep ground. On for every host since 1.3.88
   // (adaptiveTerrain:false or ?adaptiveTerrain=0 turns it off).
@@ -2656,6 +2657,15 @@ async function handleClutterNorthUp(event) {
           features = checked.features;
           footprintMeta.lidarHeightFixes = checked.fixed;
           warnings.push("Took " + checked.fixed + " roof height" + (checked.fixed === 1 ? "" : "s") + " from the lidar under the roof where the model height was missing or far too tall.");
+        }
+        if (exportMode.isLidarRaiseHeights()) {
+          // A stock or tag height far below a level, dense lidar roof is raised to it.
+          const raised = raiseShortHeights(features, lidar.grid);
+          if (raised.raised) {
+            features = raised.features;
+            footprintMeta.lidarHeightRaises = raised.raised;
+            warnings.push("Raised " + raised.raised + " roof height" + (raised.raised === 1 ? "" : "s") + " to the lidar roof where the stock or tag height was at least 1.5 m short of a level roof.");
+          }
         }
       }
       lidarCanopy = fuseCanopyFromLidar(lidar);
