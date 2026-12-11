@@ -1414,6 +1414,49 @@ function componentTouchesClip(pixels, clipY0, clipY1, gridH) {
  * 50,000 m² component never ships as one mass. Each official-sized block
  * keeps its own whole outline.
  */
+/**
+ * Feedback #24: the 4-connected pieces of a pixel group. A cut block of a
+ * large canopy can fall apart (a tile edge across a lot, a small tile folded
+ * into its neighbour) and tracePixels outlines only the largest piece.
+ */
+function pixelParts(pixels, w) {
+  if (!pixels || pixels.length < 2) return [pixels];
+  const idx = new Map();
+  for (let i = 0; i < pixels.length; i++) idx.set(pixels[i][1] * w + pixels[i][0], i);
+  const used = new Uint8Array(pixels.length);
+  const parts = [];
+  for (let i = 0; i < pixels.length; i++) {
+    if (used[i]) continue;
+    used[i] = 1;
+    const part = [pixels[i]];
+    for (let k = 0; k < part.length; k++) {
+      const x = part[k][0];
+      const y = part[k][1];
+      const nb = [y * w + x - 1, y * w + x + 1, (y - 1) * w + x, (y + 1) * w + x];
+      for (let j = 0; j < 4; j++) {
+        if (j < 2 && (j === 0 ? x - 1 < 0 : x + 1 >= w)) continue;
+        const n = idx.get(nb[j]);
+        if (n == null || used[n]) continue;
+        used[n] = 1;
+        part.push(pixels[n]);
+      }
+    }
+    parts.push(part);
+  }
+  return parts;
+}
+
+/** Every block split into its connected pieces when blockParts is on. */
+function splitBlockParts(blocks, w) {
+  if (!blocks || !exportMode.isBlockParts()) return blocks;
+  const out = [];
+  for (let b = 0; b < blocks.length; b++) {
+    const parts = pixelParts(blocks[b], w);
+    for (let p = 0; p < parts.length; p++) out.push(parts[p]);
+  }
+  return out;
+}
+
 const SPLIT_MIN_M2 = 2000;
 
 function segmentStand(pixels, at, w, mPerX, mPerY, minM2, topAt) {
@@ -1425,7 +1468,7 @@ function segmentStand(pixels, at, w, mPerX, mPerY, minM2, topAt) {
   let blocks = [pixels];
   if (area >= TILE_AREA_M2) {
     const cut = tilePixels(pixels, mPerX, mPerY, tileMeters(area));
-    if (cut && cut.length >= 2) blocks = cut;
+    if (cut && cut.length >= 2) blocks = splitBlockParts(cut, w);
   }
   const out = [];
   for (let b = 0; b < blocks.length; b++) {
@@ -1711,6 +1754,7 @@ function crownsFromChm(grid, opts) {
         // A band or merged piece never fills a hole it wraps around.
         if (blocks && (exportMode.isCanopyBands() || exportMode.isMergeTiles())) blocks = standSplit.holeFreeGroups(blocks, w, mPerX, mPerY);
         if (prof) profile.add("tile-split", profile.msSince(tProf));
+        if (blocks) blocks = splitBlockParts(blocks, w);
         if (blocks) {
           for (let b = 0; b < blocks.length; b++) groups.push(blocks[b]);
         }
@@ -2206,6 +2250,7 @@ module.exports = {
   CROWN_CAP,
   crownsFromChm,
   maskChmGrid,
+  pixelParts,
   poolChmGrid,
   peakPool,
   selectCrownsForExport,

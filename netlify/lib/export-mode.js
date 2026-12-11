@@ -606,12 +606,39 @@ function lidarRaiseHeightsWanted(testHost, body) {
   return !(v === false || v === 0 || v === "0" || v === "false");
 }
 
+// Feedback #24 (1.3.112): a cut block of a large canopy that falls apart
+// into separate pieces (a 42 m tile across a parking lot, or a small tile
+// folded into its neighbour) is traced piece by piece. Only the largest
+// piece got an outline, so when the export cap kept the block as one
+// outline, the lidar trees on the other pieces (parking lot islands) were
+// left out. Adds no canopy the height grid does not have. /dev hosts only;
+// blockParts:false or OC_BLOCK_PARTS=0 turns it off.
+let blockParts = false;
+
+function setBlockParts(on) {
+  blockParts = !!on;
+}
+
+function isBlockParts() {
+  return blockParts;
+}
+
+function blockPartsWanted(testHost, body) {
+  if (!testHost) return false;
+  if (process.env.OC_BLOCK_PARTS === "0") return false;
+  const v = body && body.blockParts;
+  return !(v === false || v === 0 || v === "0" || v === "false");
+}
+
 function protoWanted(testHost, body, key, envKey) {
   if (!testHost) return false;
   return !!((body && body[key] === true) || process.env[envKey] === "1");
 }
 
 module.exports = {
+  setBlockParts,
+  isBlockParts,
+  blockPartsWanted,
   setLidarRaiseHeights,
   isLidarRaiseHeights,
   lidarRaiseHeightsWanted,
