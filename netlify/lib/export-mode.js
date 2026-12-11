@@ -583,7 +583,7 @@ function rooftopUnitsWanted(testHost, body) {
   return !(v === false || v === 0 || v === "0" || v === "false");
 }
 
-// Too-short source heights raised from the lidar (1.3.110): a stock or
+// Too-short source heights raised from the lidar (1.3.111): a stock or
 // tag-derived building height that the lidar roof (dense, building class,
 // level) stands at least 1.5 m above is raised to the lidar roof height above
 // its low ground. /dev hosts only; lidarRaiseHeights:false or

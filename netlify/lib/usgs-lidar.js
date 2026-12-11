@@ -1034,7 +1034,7 @@ function checkSourceHeights(features, grid, measure) {
 }
 
 /**
- * Too-short source heights (1.3.110, dev only). checkSourceHeights lowers a
+ * Too-short source heights (1.3.111, dev only). checkSourceHeights lowers a
  * model height the lidar contradicts, and fills a missing one; a stock or
  * tag-derived height that is too SHORT (two office wings drawn at the 7.6 m
  * Two Floor stock while the lidar reads both roofs level and about 2 m
