@@ -1307,6 +1307,102 @@ function decodeTile(mod, buf, onPoint, onGps) {
   }
 }
 
+/**
+ * Rooftop units need about 1 return per m2 on a roof. A draw whose full read
+ * is over the byte, point or tile caps is read a level or two shallower for
+ * the canopy grid (Alpharetta's snapped frame: 3 m spacing), and roofs then
+ * look sparse. This second read fetches only the deeper tiles that sit under
+ * a building box and feeds them to the 1 m rooftop raster alone, so the
+ * canopy grid and every other lidar use stay as they were. Its own caps keep
+ * memory bounded: tiles are decoded one at a time and the raster only holds
+ * cells under roofs.
+ * boxesLL: [west, south, east, north] per building, degrees.
+ */
+const ROOF_READ_MAX_TILES = 200;
+const ROOF_READ_MAX_POINTS = 8000000;
+const ROOF_READ_MAX_MS = 25000;
+const ROOF_READ_PAD_M = 4;
+
+async function readRooftopTiles(grid, boxesLL, opts) {
+  const out = { tiles: 0, points: 0, wanted: 0, skipped: "" };
+  const rr = grid && grid.rooftopRead;
+  if (!rr || !grid.fine || !Array.isArray(boxesLL) || !boxesLL.length) {
+    out.skipped = "none";
+    return out;
+  }
+  if (require("./host-memory").lowMemoryHost()) {
+    out.skipped = "low-memory";
+    return out;
+  }
+  const opt = opts || {};
+  const maxTiles = opt.maxTiles > 0 ? opt.maxTiles : ROOF_READ_MAX_TILES;
+  const maxPoints = opt.maxPoints > 0 ? opt.maxPoints : ROOF_READ_MAX_POINTS;
+  const maxMs = opt.maxMs > 0 ? opt.maxMs : ROOF_READ_MAX_MS;
+  const deadline = Date.now() + maxMs;
+  const fetchImpl = opt.fetchImpl || rr.fetchImpl;
+  const boxes = [];
+  for (let i = 0; i < boxesLL.length; i++) {
+    const b = boxesLL[i];
+    if (!b || !(b[2] > b[0]) || !(b[3] > b[1])) continue;
+    const a = mercator(b[0], b[1]);
+    const c = mercator(b[2], b[3]);
+    boxes.push([Math.min(a[0], c[0]) - ROOF_READ_PAD_M, Math.min(a[1], c[1]) - ROOF_READ_PAD_M, Math.max(a[0], c[0]) + ROOF_READ_PAD_M, Math.max(a[1], c[1]) + ROOF_READ_PAD_M]);
+  }
+  const want = [];
+  for (let i = 0; i < rr.deeper.length; i++) {
+    const n = rr.deeper[i];
+    for (let k = 0; k < boxes.length; k++) {
+      if (overlapsXY(n.box, boxes[k])) {
+        want.push(n);
+        break;
+      }
+    }
+  }
+  out.wanted = want.length;
+  if (!want.length) {
+    out.skipped = "no-tiles";
+    return out;
+  }
+  // Shallow levels first so a cap leaves every roof some density.
+  want.sort((a, b) => a.d - b.d || a.box[0] - b.box[0] || a.box[1] - b.box[1]);
+  let mod = null;
+  try {
+    mod = await laz();
+  } catch {
+    out.skipped = "decoder";
+    return out;
+  }
+  const next = { i: 0 };
+  async function worker() {
+    while (next.i < want.length) {
+      if (out.tiles >= maxTiles || out.points >= maxPoints || Date.now() > deadline) return;
+      const node = want[next.i++];
+      const url = EPT_BUCKET + "/" + rr.project + "/ept-data/" + node.key + ".laz";
+      let buf = null;
+      try {
+        buf = await getBuf(url, fetchImpl, deadline);
+      } catch {
+        buf = null;
+      }
+      if (!buf) continue;
+      out.tiles++;
+      try {
+        out.points += decodeTile(mod, buf, (x, y, z, cls, ret, nret) => {
+          if (cls === 7 || cls === 18 || !Number.isFinite(z)) return;
+          fineIngest(grid.fine, x, y, z, cls, ret, nret);
+        });
+      } catch {
+        // A bad tile does not fail the export.
+      }
+    }
+  }
+  const workers = [];
+  for (let i = 0; i < Math.min(TILE_FETCH_CONCURRENCY, 4); i++) workers.push(worker());
+  await Promise.all(workers);
+  if (out.tiles < want.length) out.skipped = "capped";
+  return out;
+}
+
 function spreadTiles(tiles) {
   const coarse = [];
   const fine = [];
@@ -1413,6 +1509,9 @@ async function readProject(name, frame, caps, fetchImpl, deadline) {
   }
   const full = cum(fullDepth);
   const chosen = nodes.filter((n) => n.d <= downloadDepth);
+  // Nodes the byte, point and tile caps left out. Rooftop units read the ones
+  // under buildings later, into their own raster (readRooftopTiles).
+  const deeper = nodes.filter((n) => n.d > downloadDepth).map((n) => ({ key: n.key, count: n.count, d: n.d, box: nodeBox(bounds, n.key) }));
   return {
     name,
     ept,
@@ -1422,6 +1521,7 @@ async function readProject(name, frame, caps, fetchImpl, deadline) {
     fullPoints: full.points,
     fullBytes: full.bytes,
     capped: downloadDepth < fullDepth && full.spacing < cum(downloadDepth).spacing,
+    deeper,
   };
 }
 
@@ -1501,6 +1601,14 @@ async function fetchUsgsLidarWork(frame, opts) {
   // Rooftop units (dev hosts): a 1 m first-return raster beside the grid.
   if (exportMode.isRooftopUnits() && !lowMemoryCap) {
     grid.fine = makeFineRaster(frame, grid.originX, grid.originY);
+    if (plan.deeper && plan.deeper.length) {
+      // Not enumerable and not copied: only readRooftopTiles looks at it.
+      Object.defineProperty(grid, "rooftopRead", {
+        value: { project, deeper: plan.deeper, fetchImpl, spacingM: plan.spacingM },
+        enumerable: false,
+        writable: true,
+      });
+    }
   }
   let points = 0;
   let bytes = 0;
@@ -1653,6 +1761,7 @@ async function finishPartialLidar(lidar, frame, opts) {
 }
 
 module.exports = {
+  readRooftopTiles,
   cellCenter,
   HEIGHT_SOURCE,
   EPT_BUCKET,

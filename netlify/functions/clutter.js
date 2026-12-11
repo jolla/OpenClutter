@@ -177,7 +177,7 @@ const PARK_CONTEXT_MS = 20000;
 const { fetchBuildingDetail, shapeBuildings } = require("../lib/building-shape");
 const { oneHeavySource } = require("../lib/host-memory");
 const { dropStaleCampFootprints } = require("../lib/stale-footprints");
-const { fetchUsgsLidar, finishPartialLidar, applyLidarSample, checkSourceHeights, lidarNote, lidarStatusLine, rankProjects, heightForRing } = require("../lib/usgs-lidar");
+const { fetchUsgsLidar, finishPartialLidar, applyLidarSample, checkSourceHeights, lidarNote, lidarStatusLine, rankProjects, heightForRing, readRooftopTiles } = require("../lib/usgs-lidar");
 const { fuseLidarCanopy, keepLidarOpen, clearInside, clearThinLinesGrid, vehicleFeatures, lidarCanopyNote } = require("../lib/lidar-canopy");
 const exportJobs = require("../lib/export-jobs");
 const stageClock = require("../lib/stage-clock");
@@ -1204,6 +1204,34 @@ const SITE_V1_FOLIAGE_MAX = 3600;
 function foliageCapFor(buildings) {
   const n = Math.max(0, buildings | 0);
   return Math.max(720, Math.min(1200, Math.round(1200 - n * 0.4)));
+}
+
+/** [west, south, east, north] of every footprint, for the rooftop lidar read. */
+function buildingBoxesLL(features) {
+  const out = [];
+  for (let i = 0; i < (features || []).length; i++) {
+    const g = features[i] && features[i].geometry;
+    if (!g || !g.coordinates) continue;
+    let w = Infinity;
+    let so = Infinity;
+    let e = -Infinity;
+    let n = -Infinity;
+    const stack = [g.coordinates];
+    while (stack.length) {
+      const c = stack.pop();
+      if (!Array.isArray(c)) continue;
+      if (typeof c[0] === "number" && typeof c[1] === "number") {
+        if (c[0] < w) w = c[0];
+        if (c[0] > e) e = c[0];
+        if (c[1] < so) so = c[1];
+        if (c[1] > n) n = c[1];
+      } else {
+        for (let k = 0; k < c.length; k++) stack.push(c[k]);
+      }
+    }
+    if (e > w && n > so) out.push([w, so, e, n]);
+  }
+  return out;
 }
 
 function lidarCapMs(background) {
@@ -3220,6 +3248,19 @@ async function handleClutterNorthUp(event) {
     }
     if (imageryCtx && imageryCtx.esriCitationJob && imageryCtx.esriCitation === undefined) {
       await Promise.race([imageryCtx.esriCitationJob, new Promise((r) => setTimeout(r, 300))]);
+    }
+    // Rooftop units (dev hosts): the canopy read may be shallower than the
+    // roofs need. Read the deeper lidar tiles under buildings into the 1 m
+    // roof raster only.
+    if (exportMode.isRooftopUnits() && padLidar && padLidar.fine && padLidar.rooftopRead) {
+      try {
+        const roofRead = await stageClock.timeSource("lidarRoofs", () =>
+          readRooftopTiles(padLidar, buildingBoxesLL(list), { maxMs: lidarCapMs(background) })
+        );
+        footprintMeta.rooftopRead = roofRead;
+      } catch {
+        // Units then use the canopy read as it is.
+      }
     }
     return stageClock.timeSubstageSync("buildClutter", () => buildClutter({
       palmPoints,
