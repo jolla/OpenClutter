@@ -38,6 +38,21 @@ const CLASS6_SHARE = 0.3;
  * cells with no hard return count. A unit is rejected at SHADE_MIN_CELLS such
  * cells; scattered single cells are common beside real units.
  */
+const SEAM_CELLS = 5;
+const SEAM_BELOW_M = 1;
+/** Roof-level returns beyond the outline within SEAM_CELLS of a box: a seam or a wrong outline. */
+const SEAM_MIN_CELLS = 6;
+/**
+ * A string of small elongated boxes of one height along a line (a pipe run,
+ * a roof seam or a parapet joint seen as bumps): three or more are dropped.
+ */
+const STRING_MIN = 3;
+const STRING_MAX_CELLS = 20;
+const STRING_MIN_ASPECT = 1.4;
+const STRING_HEIGHT_TOL_M = 0.4;
+const STRING_LINE_TOL_M = 1;
+const STRING_ANGLE_DEG = 25;
+const STRING_MIN_SPAN_M = 8;
 const SHADE_CELLS = 2;
 const SHADE_MIN_CELLS = 6;
 /** A box whose cells fill less of its rectangle than this is a sprawl, not one unit. */
@@ -256,6 +271,96 @@ function vegNearUnit(fine, u) {
     }
   }
   return { cells, high };
+}
+
+/**
+ * Roof seam or a wrong outline: hard returns at roof height (within 1 m below
+ * it, or above) just beyond the outline, within SEAM_CELLS of the box. A real
+ * roof edge drops to the ground or to a lower roof.
+ */
+function roofBeyondOutline(fine, u) {
+  const [r0, r1, c0, c1] = u.bounds;
+  const [ix0, iy0, nx, ny] = u.lattice;
+  if (!(u.roofRef === u.roofRef)) return 0;
+  let n = 0;
+  for (let r = r0 - SEAM_CELLS; r <= r1 + SEAM_CELLS; r++) {
+    for (let c = c0 - SEAM_CELLS; c <= c1 + SEAM_CELLS; c++) {
+      if (r >= 0 && c >= 0 && r < ny && c < nx && u.inside[r * nx + c]) continue;
+      const got = fineCell(fine, ix0 + c, iy0 + r);
+      if (!got || got.veg) continue;
+      const gz = Math.max(got.n6 > 0 && got.z6 === got.z6 ? got.z6 : -Infinity, got.n > 0 && got.z === got.z ? got.z : -Infinity);
+      if (Number.isFinite(gz) && gz >= u.roofRef - SEAM_BELOW_M) n++;
+    }
+  }
+  return n;
+}
+
+function ringCenterAxis(u) {
+  const r = u.ring;
+  let cx = 0;
+  let cy = 0;
+  const n = r.length - 1;
+  for (let i = 0; i < n; i++) {
+    cx += r[i][0];
+    cy += r[i][1];
+  }
+  cx /= n;
+  cy /= n;
+  const mx = 111320 * Math.cos((cy * Math.PI) / 180);
+  let best = 0;
+  let ang = 0;
+  for (let i = 0; i < n; i++) {
+    const dx = (r[i + 1][0] - r[i][0]) * mx;
+    const dy = (r[i + 1][1] - r[i][1]) * 110540;
+    const len = Math.hypot(dx, dy);
+    if (len > best) {
+      best = len;
+      ang = Math.atan2(dy, dx);
+    }
+  }
+  return { x: cx * mx, y: cy * 110540, ang };
+}
+
+/** Indexes of units that sit in a string (see STRING_MIN). */
+function stringMembers(units) {
+  const cand = [];
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (u.areaM2 > STRING_MAX_CELLS) continue;
+    const asp = Math.max(u.sides[0], u.sides[1]) / Math.max(0.1, Math.min(u.sides[0], u.sides[1]));
+    if (asp < STRING_MIN_ASPECT) continue;
+    cand.push({ i, h: u.heightM, c: ringCenterAxis(u) });
+  }
+  const drop = new Set();
+  const tolA = (STRING_ANGLE_DEG * Math.PI) / 180;
+  for (let a = 0; a < cand.length; a++) {
+    for (let b = a + 1; b < cand.length; b++) {
+      const dx = cand[b].c.x - cand[a].c.x;
+      const dy = cand[b].c.y - cand[a].c.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 1) continue;
+      const la = Math.atan2(dy, dx);
+      const mem = [];
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (let k = 0; k < cand.length; k++) {
+        if (Math.abs(cand[k].h - cand[a].h) > STRING_HEIGHT_TOL_M) continue;
+        const px = cand[k].c.x - cand[a].c.x;
+        const py = cand[k].c.y - cand[a].c.y;
+        const along = (px * dx + py * dy) / len;
+        const perp = Math.abs(px * dy - py * dx) / len;
+        if (perp > STRING_LINE_TOL_M) continue;
+        let d = Math.abs(cand[k].c.ang - la) % Math.PI;
+        if (d > Math.PI / 2) d = Math.PI - d;
+        if (d > tolA) continue;
+        mem.push(cand[k].i);
+        if (along < lo) lo = along;
+        if (along > hi) hi = along;
+      }
+      if (mem.length >= STRING_MIN && hi - lo >= STRING_MIN_SPAN_M) for (const m of mem) drop.add(m);
+    }
+  }
+  return drop;
 }
 
 function unitBox(cells, nx, x0, y0, cell, angle) {
@@ -526,6 +631,7 @@ function unitsOnRoof(fine, ringLL, stats) {
       points: pts,
       bounds: [r0, r1, c0, c1],
       lattice: [ix0, iy0, nx, ny],
+      inside,
       roofRef,
       sides: [Math.round(box.sideU / cell * 10) / 10, Math.round(box.sideV / cell * 10) / 10],
     });
@@ -547,13 +653,27 @@ function unitsOnRoof(fine, ringLL, stats) {
     if (!piece) keep.push(a);
   }
   const out = [];
+  const strung = stringMembers(keep);
   for (let i = 0; i < keep.length; i++) {
     const u = keep[i];
+    if (strung.has(i)) {
+      if (stats) stats.stringed = (stats.stringed | 0) + 1;
+      continue;
+    }
     const vg = vegNearUnit(fine, u);
     const veg = vg.cells;
     u.vegNear = veg;
     u.vegHigh = vg.high;
+    u.beyond = roofBeyondOutline(fine, u);
+    delete u.inside;
     delete u.lattice;
+    if (u.beyond >= SEAM_MIN_CELLS) {
+      if (stats) stats.seam = (stats.seam | 0) + 1;
+      delete u.bounds;
+      delete u.roofRef;
+      continue;
+    }
+    delete u.beyond;
     delete u.bounds;
     delete u.roofRef;
     if (veg >= SHADE_MIN_CELLS) {
@@ -571,7 +691,7 @@ function unitsOnRoof(fine, ringLL, stats) {
  * keeps the ones that block the most.
  */
 function detectRooftopUnits(fine, roofs, opts) {
-  const stats = { roofs: 0, sparse: 0, notFlat: 0, units: 0, treeShade: 0, capped: 0 };
+  const stats = { roofs: 0, sparse: 0, notFlat: 0, units: 0, treeShade: 0, seam: 0, stringed: 0, capped: 0 };
   const out = [];
   if (!fine || !fine.tiles || !fine.tiles.size || !Array.isArray(roofs)) return { units: out, stats };
   for (let i = 0; i < roofs.length; i++) {

@@ -24,8 +24,8 @@ function roofScene(boxes, opts) {
   const fine = R.makeFineRaster(frame, sw[0], sw[1]);
   const ring = [
     [LON, LAT],
-    [LON + 60 / M_LON, LAT],
-    [LON + 60 / M_LON, LAT + 40 / M_LAT],
+    [LON + (o.outlineEast || 60) / M_LON, LAT],
+    [LON + (o.outlineEast || 60) / M_LON, LAT + 40 / M_LAT],
     [LON, LAT + 40 / M_LAT],
     [LON, LAT],
   ];
@@ -33,6 +33,11 @@ function roofScene(boxes, opts) {
     for (let y = 0.25; y < 40; y += 0.5) {
       let z = 345 + (o.pitch ? y * 0.4 : 0);
       let cls = o.roofCls || 6;
+      // Past the outline: more roof (the outline is wrong) or the ground (a real edge).
+      if (o.outlineEast && x >= o.outlineEast && o.groundBeyond) {
+        z = 335;
+        cls = 2;
+      }
       for (const b of boxes) {
         if (x >= b[0] && x < b[2] && y >= b[1] && y < b[3]) {
           z += b[4];
@@ -206,5 +211,68 @@ test("rooftop units: OpenIntent and the clipboard both carry the unit lifted ont
     assert.strictEqual(on.stats.rooftopUnits, 1);
   } finally {
     exportMode.setRooftopUnits(false);
+  }
+});
+
+test("rooftop units: three or more small elongated boxes of one height in a line (a seam or pipe run) are dropped", () => {
+  const row = (xs) => xs.map((x) => [x, 19, x + 6, 21, 2.3]);
+  const four = roofScene(row([4, 16, 28, 40]));
+  const got4 = R.detectRooftopUnits(four.fine, [four.ring]);
+  assert.strictEqual(got4.units.length, 0);
+  assert.strictEqual(got4.stats.stringed, 4);
+  // Two in a line are kept.
+  const two = roofScene(row([4, 16]));
+  assert.strictEqual(R.detectRooftopUnits(two.fine, [two.ring]).units.length, 2);
+  // A row of squarish cabinets is a row of units, not a seam.
+  const squares = roofScene([6, 16, 26, 36].map((x) => [x, 18, x + 3, 21, 2.3]));
+  assert.strictEqual(R.detectRooftopUnits(squares.fine, [squares.ring]).units.length, 4);
+  // Three in a line but at different heights are kept.
+  const mixed = roofScene([[4, 19, 10, 21, 2.3], [16, 19, 22, 21, 3.4], [28, 19, 34, 21, 1.5]]);
+  assert.strictEqual(R.detectRooftopUnits(mixed.fine, [mixed.ring]).units.length, 3);
+});
+
+test("rooftop units: a box whose outline side has more roof beyond it (wrong outline, roof seam) is dropped; a real roof edge keeps it", () => {
+  const box = [[46, 15, 49, 18, 2]];
+  const seam = roofScene(box, { outlineEast: 53 });
+  const gs = R.detectRooftopUnits(seam.fine, [seam.ring]);
+  assert.strictEqual(gs.units.length, 0);
+  assert.strictEqual(gs.stats.seam, 1);
+  const edge = roofScene(box, { outlineEast: 53, groundBeyond: true });
+  assert.strictEqual(R.detectRooftopUnits(edge.fine, [edge.ring]).units.length, 1);
+});
+
+test("rooftop lidar read: only deeper tiles under a building box are wanted, the host guard and missing plan skip it", async () => {
+  const usgs = require("../netlify/lib/usgs-lidar");
+  const { fine } = roofScene([]);
+  const mk = (box, d) => ({ key: d + "-0-0-0", count: 100, d, box });
+  const a = merc(LON, LAT);
+  const near = [a[0] - 5, a[1] - 5, 0, a[0] + 50, a[1] + 50, 1, 5];
+  const far = [a[0] + 5000, a[1] + 5000, 0, a[0] + 5100, a[1] + 5100, 1, 5];
+  const grid = { fine };
+  Object.defineProperty(grid, "rooftopRead", {
+    value: { project: "X", deeper: [mk(near, 5), mk(far, 5)], fetchImpl: async () => ({ ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) }) },
+    enumerable: false,
+    writable: true,
+  });
+  const box = [[LON, LAT, LON + 50 / M_LON, LAT + 50 / M_LAT]];
+  const none = await usgs.readRooftopTiles({ fine }, box, {});
+  assert.strictEqual(none.skipped, "none");
+  const prev = process.env.OPENCLUTTER_LOW_MEMORY;
+  process.env.OPENCLUTTER_LOW_MEMORY = "1";
+  try {
+    const low = await usgs.readRooftopTiles(grid, box, {});
+    assert.strictEqual(low.skipped, "low-memory");
+  } finally {
+    if (prev === undefined) delete process.env.OPENCLUTTER_LOW_MEMORY;
+    else process.env.OPENCLUTTER_LOW_MEMORY = prev;
+  }
+  process.env.OPENCLUTTER_LOW_MEMORY = "0";
+  try {
+    const got = await usgs.readRooftopTiles(grid, box, { maxMs: 2000 });
+    assert.strictEqual(got.wanted, 1);
+    assert.strictEqual(got.tiles, 0);
+  } finally {
+    if (prev === undefined) delete process.env.OPENCLUTTER_LOW_MEMORY;
+    else process.env.OPENCLUTTER_LOW_MEMORY = prev;
   }
 });
