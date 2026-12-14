@@ -40,7 +40,7 @@ function grid() {
 
 describe("bare soil canopy check", () => {
   it("is /dev only and can be turned off", () => {
-    assert.equal(exportMode.bareSoilCanopyWanted(false, {}), false);
+    assert.equal(exportMode.bareSoilCanopyWanted(false, {}), true);
     assert.equal(exportMode.bareSoilCanopyWanted(true, {}), true);
     assert.equal(exportMode.bareSoilCanopyWanted(true, { bareSoilCanopy: false }), false);
   });

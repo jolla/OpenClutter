@@ -1,3 +1,28 @@
+# OpenClutter v1.3.113
+
+Released Dec 14, 2026 on openclutter.com. dev.openclutter.com runs the same build.
+
+## What's new
+
+- **Terrain outside the US.** England, Finland, Flanders and the Netherlands read open national lidar bare earth instead of the 30 m Copernicus surface, so sites sit on real ground instead of roofs and trees. England reads the Environment Agency 1 m tiles from an open cloud copy. Elsewhere terrain stays Copernicus GLO-30.
+- **Rooftop units.** Air conditioners and equipment boxes the lidar sees on flat roofs are added as short attenuating objects on top of the roof (US only).
+- **Tree heights from lidar.** A crown's height is the lidar canopy height under it, also for stands and bands.
+- **Taller buildings where the lidar says so.** A building drawn shorter than its lidar roof (a stock two-floor height on a taller office) is raised to the roof height.
+- **Bare-soil check.** Old lidar canopy over a cleared lot, clay road or graded slope that the current photo shows as bare soil is left out.
+- **Parking lot island trees.** Trees on parking lot islands inside a large canopy area are no longer left out (feedback #24).
+
+## Data
+
+No new map data in this release. Open national DTMs: EA LIDAR Composite DTM (OGL), AHN, DHMV II, NLS Finland.
+
+## Git / deploy
+
+- Tag v1.3.113 on main; dev is at the same commit.
+- Each new switch turns off per request (bareEarthDtm, bareSoilCanopy, rooftopUnits, treeHeightLidar, lidarRaiseHeights, blockParts set to false).
+- The Netlify backup function on production gets MALLOC_ARENA_MAX=2, as on /dev.
+- The 1.3.89 roof repair, the detection preview, and forest=crowns or merge stay on dev.openclutter.com only. Cars stay off.
+- Fly worker openclutter-export is redeployed from this commit. Rollback target if smoke fails: v141 / deployment-01M8S36PYPRE8ADVC4SWX7M3T5; Netlify prod deploy 6b0ee5c53b0d4957e5d27e13.
+
 # OpenClutter v1.3.103
 
 Released Nov 30, 2026 on openclutter.com. dev.openclutter.com runs the same build.

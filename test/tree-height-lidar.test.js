@@ -6,7 +6,7 @@ const exportMode = require("../netlify/lib/export-mode");
 
 describe("treeHeightLidar", () => {
   it("is /dev only and can be turned off", () => {
-    assert.equal(exportMode.treeHeightLidarWanted(false, {}), false);
+    assert.equal(exportMode.treeHeightLidarWanted(false, {}), true);
     assert.equal(exportMode.treeHeightLidarWanted(true, {}), true);
     assert.equal(exportMode.treeHeightLidarWanted(true, { treeHeightLidar: false }), false);
   });

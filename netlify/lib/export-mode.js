@@ -320,16 +320,16 @@ function isBareEarthDtm() {
   return bareEarthDtm;
 }
 
-/** Dev hosts read an open national lidar DTM where one covers the frame. bareEarthDtm:false turns it off. */
+/** Every host (1.3.113) reads an open national lidar DTM where one covers the frame. bareEarthDtm:false turns it off. */
 function bareEarthDtmWanted(testHost, body) {
-  if (!testHost) return false;
+  // Every host since the 1.3.113 weekly release; testHost no longer changes the default.
   const v = body && body.bareEarthDtm;
   return !(v === false || v === 0 || v === "0" || v === "false");
 }
 
 // Bare-soil canopy check (1.3.107): lidar canopy standing on a large patch of
 // smooth, lit, warm bare soil on the current photo (a graded lot, a clay road,
-// a cleared slope) is left out. /dev hosts only; bareSoilCanopy:false or
+// a cleared slope) is left out. every host since 1.3.113; bareSoilCanopy:false or
 // OC_BARE_SOIL_CANOPY=0 turns it off (benches use the variable for before/after).
 let bareSoilCanopy = false;
 
@@ -342,7 +342,7 @@ function isBareSoilCanopy() {
 }
 
 function bareSoilCanopyWanted(testHost, body) {
-  if (!testHost) return false;
+  // Every host since the 1.3.113 weekly release; testHost no longer changes the default.
   if (process.env.OC_BARE_SOIL_CANOPY === "0") return false;
   const v = body && body.bareSoilCanopy;
   return !(v === false || v === 0 || v === "0" || v === "false");
@@ -350,7 +350,7 @@ function bareSoilCanopyWanted(testHost, body) {
 
 // Tree height from the lidar canopy height model (1.3.108 prototype): a single
 // crown's top is the p90 of the lidar canopy height under its outline.
-// /dev hosts only; treeHeightLidar:false or OC_TREE_HEIGHT_LIDAR=0 turns it off.
+// every host since 1.3.113; treeHeightLidar:false or OC_TREE_HEIGHT_LIDAR=0 turns it off.
 let treeHeightLidar = false;
 
 function setTreeHeightLidar(on) {
@@ -362,7 +362,7 @@ function isTreeHeightLidar() {
 }
 
 function treeHeightLidarWanted(testHost, body) {
-  if (!testHost) return false;
+  // Every host since the 1.3.113 weekly release; testHost no longer changes the default.
   if (process.env.OC_TREE_HEIGHT_LIDAR === "0") return false;
   const v = body && body.treeHeightLidar;
   return !(v === false || v === 0 || v === "0" || v === "false");
@@ -564,7 +564,7 @@ function haminaEnvironmentWanted(testHost, body, query) {
 /** A prototype switch: only on /dev hosts, and only when asked for. */
 // Rooftop units: boxes the lidar measures 1 to 6 m above a flat roof (HVAC
 // cabinets, fan housings, small penthouses) become short metal objects lifted
-// onto that roof. /dev hosts only; rooftopUnits:false or OC_ROOFTOP_UNITS=0
+// onto that roof. Every host since 1.3.113; rooftopUnits:false or OC_ROOFTOP_UNITS=0
 // turns it off (benches use the variable for before/after).
 let rooftopUnits = false;
 
@@ -577,7 +577,7 @@ function isRooftopUnits() {
 }
 
 function rooftopUnitsWanted(testHost, body) {
-  if (!testHost) return false;
+  // Every host since the 1.3.113 weekly release; testHost no longer changes the default.
   if (process.env.OC_ROOFTOP_UNITS === "0") return false;
   const v = body && body.rooftopUnits;
   return !(v === false || v === 0 || v === "0" || v === "false");
@@ -586,7 +586,7 @@ function rooftopUnitsWanted(testHost, body) {
 // Too-short source heights raised from the lidar (1.3.111): a stock or
 // tag-derived building height that the lidar roof (dense, building class,
 // level) stands at least 1.5 m above is raised to the lidar roof height above
-// its low ground. /dev hosts only; lidarRaiseHeights:false or
+// its low ground. Every host since 1.3.113; lidarRaiseHeights:false or
 // OC_LIDAR_RAISE_HEIGHTS=0 turns it off (benches use the variable for
 // before/after).
 let lidarRaiseHeights = false;
@@ -600,7 +600,7 @@ function isLidarRaiseHeights() {
 }
 
 function lidarRaiseHeightsWanted(testHost, body) {
-  if (!testHost) return false;
+  // Every host since the 1.3.113 weekly release; testHost no longer changes the default.
   if (process.env.OC_LIDAR_RAISE_HEIGHTS === "0") return false;
   const v = body && body.lidarRaiseHeights;
   return !(v === false || v === 0 || v === "0" || v === "false");
@@ -611,7 +611,7 @@ function lidarRaiseHeightsWanted(testHost, body) {
 // folded into its neighbour) is traced piece by piece. Only the largest
 // piece got an outline, so when the export cap kept the block as one
 // outline, the lidar trees on the other pieces (parking lot islands) were
-// left out. Adds no canopy the height grid does not have. /dev hosts only;
+// left out. Adds no canopy the height grid does not have. Every host since 1.3.113;
 // blockParts:false or OC_BLOCK_PARTS=0 turns it off.
 let blockParts = false;
 
@@ -624,7 +624,7 @@ function isBlockParts() {
 }
 
 function blockPartsWanted(testHost, body) {
-  if (!testHost) return false;
+  // Every host since the 1.3.113 weekly release; testHost no longer changes the default.
   if (process.env.OC_BLOCK_PARTS === "0") return false;
   const v = body && body.blockParts;
   return !(v === false || v === 0 || v === "0" || v === "false");

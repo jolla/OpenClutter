@@ -102,7 +102,7 @@ test("rooftop units: material is a lifted metal box that may be under 2 m thick"
 });
 
 test("rooftop units: dev hosts only, and off by request or variable", () => {
-  assert.strictEqual(exportMode.rooftopUnitsWanted(false, {}), false);
+  assert.strictEqual(exportMode.rooftopUnitsWanted(false, {}), true);
   assert.strictEqual(exportMode.rooftopUnitsWanted(true, {}), true);
   assert.strictEqual(exportMode.rooftopUnitsWanted(true, { rooftopUnits: false }), false);
   process.env.OC_ROOFTOP_UNITS = "0";

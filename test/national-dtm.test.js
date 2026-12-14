@@ -5,7 +5,7 @@ const nd = require("../netlify/lib/national-dtm");
 const exportMode = require("../netlify/lib/export-mode");
 
 test("bareEarthDtm is dev only and can be turned off", () => {
-  assert.strictEqual(exportMode.bareEarthDtmWanted(false, {}), false);
+  assert.strictEqual(exportMode.bareEarthDtmWanted(false, {}), true);
   assert.strictEqual(exportMode.bareEarthDtmWanted(true, {}), true);
   assert.strictEqual(exportMode.bareEarthDtmWanted(true, { bareEarthDtm: false }), false);
   assert.strictEqual(exportMode.bareEarthDtmWanted(true, { bareEarthDtm: "0" }), false);

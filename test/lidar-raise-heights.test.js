@@ -142,7 +142,7 @@ describe("lidar raise of too-short source heights", () => {
   });
 
   it("is a dev-only flag with an env and body off switch", () => {
-    assert.equal(exportMode.lidarRaiseHeightsWanted(false, {}), false);
+    assert.equal(exportMode.lidarRaiseHeightsWanted(false, {}), true);
     assert.equal(exportMode.lidarRaiseHeightsWanted(true, {}), true);
     assert.equal(exportMode.lidarRaiseHeightsWanted(true, { lidarRaiseHeights: false }), false);
     const prev = process.env.OC_LIDAR_RAISE_HEIGHTS;

@@ -65,7 +65,7 @@ describe("blockParts (feedback #24, cut blocks traced piece by piece)", () => {
   afterEach(() => exportMode.setBlockParts(false));
 
   it("is on for /dev hosts only and can be turned off there", () => {
-    assert.equal(exportMode.blockPartsWanted(false, {}), false);
+    assert.equal(exportMode.blockPartsWanted(false, {}), true);
     assert.equal(exportMode.blockPartsWanted(true, {}), true);
     assert.equal(exportMode.blockPartsWanted(true, { blockParts: false }), false);
     process.env.OC_BLOCK_PARTS = "0";
