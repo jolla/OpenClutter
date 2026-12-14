@@ -138,6 +138,11 @@
     .panel-links-body { margin-top: 4px; }
     .row { display: flex; gap: 8px; margin-top: 10px; }
     .row button { flex: 1; }
+    /* A disabled button gets no mouse events, so the wrapper carries the hover hint (feedback #25). */
+    #export-wrap { flex: 1; display: flex; min-width: 0; }
+    #export-wrap #export { width: 100%; }
+    #export:disabled { pointer-events: none; }
+    #export-wrap:has(#export:disabled) { cursor: not-allowed; }
     #export {
       position: relative;
       overflow: hidden;
@@ -544,10 +549,12 @@
     </form>
     <p id="draw-hint" class="hint">Drag on the map to select an area</p>
     <div class="row">
+      <span id="export-wrap">
       <button type="button" id="export" disabled>
         <span id="export-fill"></span>
         <span id="export-label">Export OpenIntent</span><span id="export-elapsed" hidden></span><span id="export-cancel" aria-hidden="true">Cancel</span>
       </button>
+      </span>
     </div>
     <p id="terrain-callout" hidden>Last step: after the import finishes in Hamina, paste this terrain or the site will be flat. Requires a Hamina Planner Plus license. The standard Planner license doesn't include slopes and raised floors.</p>
     <p id="redownload-row" class="hint" hidden><a id="redownload" href="#"></a><span id="terrain-file-sep" hidden> · </span><a id="terrain-file" href="#" hidden>Terrain JSON</a></p>
@@ -681,6 +688,7 @@
     <p class="whats-new-title" id="whats-new-title">What's new</p>
     <p class="whats-new-title whats-new-prev">Dec 14, 2026</p>
     <ul>
+      <li class="whats-new-dev" hidden>1.3.114 (dev only): A disabled Export OpenIntent button shows why on hover, and it turns off again while a new polygon has only 1 or 2 corners.</li>
       <li>Trees on parking lot islands are no longer left out of large canopy areas.</li>
       <li>Buildings drawn shorter than their lidar roof (a stock two-floor height on a taller office) are raised to the roof height.</li>
       <li>Tree heights come from the lidar canopy height under each crown.</li>

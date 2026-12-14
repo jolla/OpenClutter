@@ -1347,8 +1347,41 @@ function syncDrawHint() {
   hint.hidden = !!(bbox || open);
 }
 
+/** Corners of a polygon still being drawn (1 or 2 block export). */
+function openRingCorners() {
+  return drawSession.phase === "polygon" ? drawSession.vertices.length : 0;
+}
+
+/** Why Export is disabled, for the hover hint. Empty when it is enabled. */
+function exportDisabledHint() {
+  if (!exportBtn.disabled || exportBtn.classList.contains("exporting")) return "";
+  const n = openRingCorners();
+  if (n > 0 && n < 3) {
+    return (
+      "Finish the polygon first: it has " +
+      n +
+      (n === 1 ? " corner" : " corners") +
+      ". Add at least 3 corners and click the first corner to close, or press Esc."
+    );
+  }
+  if (!bbox) return "Draw an area on the map first.";
+  return areaLimitMessage() || "This area is outside the export size limits.";
+}
+
+function syncExportHint() {
+  const wrap = document.getElementById("export-wrap");
+  if (!wrap) return;
+  const hint = exportDisabledHint();
+  if (hint) wrap.title = hint;
+  else wrap.removeAttribute("title");
+}
+
 function syncExportReady() {
-  exportBtn.disabled = committedExportBlocked();
+  const n = openRingCorners();
+  // A click outside a finished box starts a new polygon and hides the old box,
+  // so 1 or 2 open corners disable Export until the polygon is closed or cancelled.
+  exportBtn.disabled = committedExportBlocked() || (n > 0 && n < 3);
+  syncExportHint();
 }
 
 function enterDrawMode(message) {

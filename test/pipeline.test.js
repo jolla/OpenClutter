@@ -1484,7 +1484,8 @@ describe("main UI: import buildings, optional foliage", () => {
     assert.match(app, /enterDrawMode\(\);/);
     assert.match(app, /function syncDrawHint/);
     assert.match(app, /hint\.hidden = !!\(bbox/);
-    assert.match(app, /function syncExportReady\(\) \{\n  exportBtn\.disabled = committedExportBlocked\(\);\n\}/);
+    assert.match(app, /function syncExportReady\(\) \{/);
+    assert.match(app, /exportBtn\.disabled = committedExportBlocked\(\) \|\| \(n > 0 && n < 3\);/);
     assert.match(app, /MAX_EXPORT_SIDE_M = 15000/);
     assert.match(app, /MIN_EXPORT_SIDE_M = 40/);
     assert.match(app, /function areaLimitMessage\(/);
