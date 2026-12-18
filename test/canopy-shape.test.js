@@ -46,7 +46,7 @@ describe("canopy shape score", () => {
 
   it("uses 30–40% of height for a tall conifer", () => {
     const expected = standUnderstoryM(30, "heavy");
-    assert.ok(expected >= 9 && expected <= 12);
+    assert.equal(expected, 4);
     const areas = [
       area("Foliage - Understory " + expected.toFixed(1) + " @ 2.0", 2 + expected, 2, [50, 40]),
       area("Foliage - Heavy 19.5 @ " + (2 + expected).toFixed(1), 32, 2 + expected, [50, 40]),

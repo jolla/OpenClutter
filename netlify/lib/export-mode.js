@@ -480,10 +480,31 @@ function isCrownStyle() {
 // gives the 1.3.7 pale slab; shade or patch pick the other prototypes.
 // Empty outside crowns, so /dev default (bands) and production never change.
 function understoryStyle() {
-  if (!crownStyle) return "";
   const v = String(process.env.OC_UNDERSTORY || "").toLowerCase();
   if (v === "off" || v === "slab") return "";
-  return ["shade", "tuck", "patch"].includes(v) ? v : "tuck";
+  if (["shade", "tuck", "patch"].includes(v)) return v;
+  return "tuck";
+}
+
+// Seasonal foliage state: "on" (default leaf-on) or "off" (winter leaf-off).
+let leaves = "on";
+
+function setLeaves(v) {
+  leaves = String(v || "").toLowerCase() === "off" ? "off" : "on";
+}
+
+function isLeafOff() {
+  return leaves === "off";
+}
+
+function leavesMode(body, query) {
+  const raw =
+    body && body.leaves != null
+      ? body.leaves
+      : query && query.leaves != null
+        ? query.leaves
+        : process.env.OC_LEAVES;
+  return String(raw || "").toLowerCase() === "off" ? "off" : "on";
 }
 
 /** Forest cut on a /dev host when the request does not pick one. */
@@ -686,6 +707,9 @@ module.exports = {
   setCrownStyle,
   isCrownStyle,
   understoryStyle,
+  setLeaves,
+  isLeafOff,
+  leavesMode,
   protoWanted,
   forestMode,
   DEV_FOREST_DEFAULT,

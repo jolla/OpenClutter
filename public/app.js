@@ -362,6 +362,13 @@ function terrainExportEnabled() {
   }
   const lidarBox = document.getElementById("include-lidar");
   if (lidarBox && qualityPage() && lidarQueryOn()) lidarBox.checked = true;
+  const foliageBox = document.getElementById("include-foliage");
+  const leavesRow = document.getElementById("leaves-row");
+  if (foliageBox && leavesRow) {
+    const syncLeavesRow = () => { leavesRow.style.display = foliageBox.checked ? "flex" : "none"; };
+    foliageBox.addEventListener("change", syncLeavesRow);
+    syncLeavesRow();
+  }
   const ver = document.getElementById("app-version");
   if (ver) {
     const date = window.OPENCLUTTER_RELEASE_DATE;
@@ -3034,6 +3041,7 @@ async function enqueueExport(trees, treesSource, canopyHits, includeFoliage, inc
       rotate: rotateForExport(),
       ...exportPlaceFields(),
       includeFoliage: foliage,
+      leaves: foliage && document.getElementById("leaves-off")?.checked ? "off" : "on",
       includeWater: false,
       includeParking: clutterChecked("include-parking"),
       includeWalls: clutterChecked("include-walls"),
@@ -3187,6 +3195,7 @@ async function exportOnce(trees, treesSource, canopyHits, includeFoliage, includ
       rotate: rotateForExport(),
       ...exportPlaceFields(),
       includeFoliage: foliage,
+      leaves: foliage && document.getElementById("leaves-off")?.checked ? "off" : "on",
       includeWater: false,
       includeParking: clutterChecked("include-parking"),
       includeWalls: clutterChecked("include-walls"),

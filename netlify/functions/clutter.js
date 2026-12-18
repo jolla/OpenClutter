@@ -1745,6 +1745,7 @@ async function handleClutterNorthUp(event) {
   // Feedback #9 forest cut: production release 1.3.13 runs bands (forest
   // fix A, canopyBands) on every host; forest:"off" keeps the 1.3.1 blocks.
   // /dev hosts also pick merge or crowns (forest=bands|merge|crowns|off).
+  exportMode.setLeaves(exportMode.leavesMode(body, event && event.queryStringParameters));
   const forest = exportMode.forestMode(testHost, body);
   exportMode.setCanopyBands(forest === "bands" || forest === "crowns");
   exportMode.setCrownStyle(forest === "crowns");

@@ -22,6 +22,7 @@ parentPort.on("message", (msg) => {
       mode.setMergeTiles(msg.mergeTiles === true);
       mode.setScrubGaps(msg.scrubGaps === true);
       mode.setCrownStyle(msg.crownStyle === true);
+      mode.setLeaves(msg.leaves === "off" ? "off" : "on");
       mode.setSmoothEdges(msg.smoothEdges === true);
       mode.setTreeHeightLidar(msg.treeHeightLidar === true);
       mode.setBlockParts(msg.blockParts === true);

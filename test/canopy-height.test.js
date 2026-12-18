@@ -181,8 +181,8 @@ describe("canopy height grid", () => {
     assert.equal(canopies[0].shape, "polygon");
     const top = layers[0];
     assert.equal(top.material.top_height, 14.2);
-    assert.equal(top.material.rf_properties.attenuation_per_m, 1.5);
-    assert.equal(canopies[0].material.rf_properties.attenuation_per_m, 0.6);
+    assert.equal(top.material.rf_properties.attenuation_per_m, 0.5);
+    assert.equal(canopies[0].material.rf_properties.attenuation_per_m, 0.15);
     assert.ok(canopies[0].material.top_height <= 3.2);
     assert.ok(canopies[0].ringPx.length >= 5);
     assert.ok(canopies[0].ringPx.length <= 41);
@@ -238,7 +238,7 @@ describe("canopy height grid", () => {
     const heavy = pairs.oiAreas.filter((a) => a.material.top_height >= 14);
     assert.equal(heavy.length, 1);
     assert.equal(heavy[0].material.top_height, 16);
-    assert.equal(heavy[0].material.rf_properties.attenuation_per_m, 1.5);
+    assert.equal(heavy[0].material.rf_properties.attenuation_per_m, 0.5);
     assert.ok(bboxAspect(heavy[0].ringPx) > 1.6, "wide crown is not a circle");
     const tall = pairs.oiAreas.find((a) => a.material.top_height === 9);
     assert.ok(tall, "tall crown is kept");
@@ -737,7 +737,7 @@ describe("canopy height replaces the color guess", () => {
     const pairs = treePairsFromPoints([], frame, [], null, { chmGrid: g.grid, canopyHits: hits });
     const area = pairs.oiAreas.find((a) => a.material && a.material.top_height === 22);
     assert.ok(area, "measured 22 m crown is present");
-    assert.equal(area.material.rf_properties.attenuation_per_m, 1.5);
+    assert.equal(area.material.rf_properties.attenuation_per_m, 0.5);
     assert.equal(area.material.top_height, 22);
     assert.notEqual(area.material.top_height, bucket);
     assert.equal(area.shape, "polygon");

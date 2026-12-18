@@ -22,22 +22,22 @@ const ZONE_TYPES = [
   {
     id: "foliage-heavy",
     name: "Foliage - Heavy",
-    color: "#3F7D2A",
+    color: "#356B26",
     shortcutKey: "o",
     topEdge: 12.0,
     bottomEdge: 3.5,
-    attenuationDbPerMeter: 1.5,
+    attenuationDbPerMeter: 0.5,
     ituRModelEnabled: true,
     transparencyEnabled: true,
   },
   {
     id: "foliage-light",
     name: "Foliage - Light",
-    color: "#6FA84A",
+    color: "#6B9E48",
     shortcutKey: "f",
     topEdge: 9.0,
     bottomEdge: 3.0,
-    attenuationDbPerMeter: 1.0,
+    attenuationDbPerMeter: 0.35,
     ituRModelEnabled: true,
     transparencyEnabled: true,
   },
@@ -48,7 +48,7 @@ const ZONE_TYPES = [
     shortcutKey: "z",
     topEdge: 8.0,
     bottomEdge: null,
-    attenuationDbPerMeter: 3.0,
+    attenuationDbPerMeter: 2.0,
     ituRModelEnabled: true,
     transparencyEnabled: true,
   },
@@ -203,7 +203,22 @@ function emptyClipboard(id) {
     cableTrays: [],
     cableTrayEndpoints: [],
     attenuatingZones: [],
-    attenuatingZoneTypes: ZONE_TYPES.map((t) => ({ ...t })),
+    attenuatingZoneTypes: ZONE_TYPES.map((t) => {
+      const c = { ...t };
+      // Seasonal leaves off: the stock foliage and trunk types carry the winter rates and colors.
+      if (require("./export-mode").isLeafOff()) {
+        if (c.id === "foliage-heavy") {
+          c.attenuationDbPerMeter = 0.25;
+          c.color = "#7A6F62";
+        } else if (c.id === "foliage-light") {
+          c.attenuationDbPerMeter = 0.15;
+          c.color = "#9B8F80";
+        } else if (c.id === "tree-trunk") {
+          c.color = "#5C5246";
+        }
+      }
+      return c;
+    }),
     scopeZones: [],
     capacityZones: [],
     holeInFloorZones: [],

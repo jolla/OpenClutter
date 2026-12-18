@@ -171,6 +171,7 @@ function exportBody(bbox, body) {
     format: "site-v1",
     name: typeof body.name === "string" ? body.name.slice(0, 200) : undefined,
     includeFoliage: bool(o.includeFoliage, true),
+    leaves: String(o.leaves || "").toLowerCase() === "off" ? "off" : "on",
     includePoles: bool(o.includePoles, true),
     includeWater: bool(o.includeWater, false),
     includeParking: bool(o.includeParking, true),

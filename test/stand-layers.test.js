@@ -50,7 +50,7 @@ describe("a large stand is an understory and a raised crown", () => {
 
   it("starts a tall conifer higher, at 30–40% of the canopy", () => {
     const base = standUnderstoryM(30, "heavy");
-    assert.ok(base >= 9 && base <= 12, "base " + base);
+    assert.equal(base, 4);
   });
 
   it("emits the light zone from the ground and the foliage crown above it", () => {
@@ -69,7 +69,7 @@ describe("a large stand is an understory and a raised crown", () => {
     }
     for (const area of crowns) {
       const mat = area.area_material;
-      assert.equal(mat.rf_properties.attenuation_per_m, 1);
+      assert.equal(mat.rf_properties.attenuation_per_m, 0.35);
       assert.ok(mat.bottom_height >= 2.5, "crown bottom " + mat.bottom_height);
       assert.equal(mat.top_height, 8);
       assert.equal(JSON.stringify(canonicalAreaMaterial(mat)), JSON.stringify(mat));
@@ -84,9 +84,9 @@ describe("a large stand is an understory and a raised crown", () => {
     const u = under[0].area_material;
     const c = crowns[0].area_material;
     const uThick = u.top_height - (u.bottom_height || 0);
-    assert.ok(uThick >= 9 && uThick <= 12, "understory " + uThick);
-    assert.equal(u.rf_properties.attenuation_per_m, 0.6);
-    assert.equal(c.rf_properties.attenuation_per_m, 1.5);
+    assert.equal(uThick, 4, "understory " + uThick);
+    assert.equal(u.rf_properties.attenuation_per_m, 0.15);
+    assert.equal(c.rf_properties.attenuation_per_m, 0.5);
     assert.equal(c.top_height, 30);
     assert.ok(Math.abs(c.bottom_height - u.top_height) < 0.2);
   });

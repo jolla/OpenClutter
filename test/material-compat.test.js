@@ -62,21 +62,21 @@ describe("Hamina OpenIntent material compatibility", () => {
     assert.equal(lightStock.name, "Foliage - Light");
     assert.equal((heavyStock.top_height * 3.280839895).toFixed(2), "19.68");
     assert.equal(lightStock.top_height, heavyStock.top_height);
-    assert.equal(heavyStock.rf_properties.attenuation_per_m, 1.5);
-    assert.equal(lightStock.rf_properties.attenuation_per_m, 1);
-    assert.equal(heavyStock.display_color, "#3F7D2A");
-    assert.equal(lightStock.display_color, "#6FA84A");
+    assert.equal(heavyStock.rf_properties.attenuation_per_m, 0.5);
+    assert.equal(lightStock.rf_properties.attenuation_per_m, 0.35);
+    assert.ok(["#2D5E20", "#356B26", "#3F782C"].includes(heavyStock.display_color));
+    assert.ok(["#5E9240", "#6B9E48", "#76A852"].includes(lightStock.display_color));
     assert.equal(materialForVegetation(6, "heavy").name, "Foliage - Heavy");
     const light = materialForVegetation(9, "light");
     const heavy = materialForVegetation(14.2, "heavy");
     assert.equal(light.name, "Foliage - Light 9.0");
     assert.equal(light.top_height, 9);
-    assert.equal(light.rf_properties.attenuation_per_m, 1);
-    assert.equal(light.display_color, "#6FA84A");
+    assert.equal(light.rf_properties.attenuation_per_m, 0.35);
+    assert.ok(["#5E9240", "#6B9E48", "#76A852"].includes(light.display_color));
     assert.equal(heavy.name, "Foliage - Heavy 14.2");
     assert.equal(heavy.top_height, 14.2);
-    assert.equal(heavy.rf_properties.attenuation_per_m, 1.5);
-    assert.equal(heavy.display_color, "#3F7D2A");
+    assert.equal(heavy.rf_properties.attenuation_per_m, 0.5);
+    assert.ok(["#2D5E20", "#356B26", "#3F782C"].includes(heavy.display_color));
     assert.notEqual(heavy.display_color, "#9AA5AC");
     assert.notEqual(heavy.display_color, "#9A4159");
     for (const mat of [heavyStock, lightStock, light, heavy]) {
@@ -175,8 +175,8 @@ describe("Hamina OpenIntent material compatibility", () => {
       (a) => a.area_material.top_height === 14.2
     );
     assert.equal(foliage.area_material.top_height, 14.2);
-    assert.equal(foliage.area_material.rf_properties.attenuation_per_m, 1.5);
-    assert.equal(foliage.area_material.display_color, "#3F7D2A");
+    assert.equal(foliage.area_material.rf_properties.attenuation_per_m, 0.5);
+    assert.ok(["#2D5E20", "#356B26", "#3F782C"].includes(foliage.area_material.display_color));
     assert.ok(foliage.area.coordinates.length / 3 <= 40);
     assert.equal(
       withTrees.openintent.floorplans[0].attenuation_areas.some((a) => a.area_material.name === "Tree Trunk"),
@@ -246,9 +246,9 @@ describe("Hamina OpenIntent material compatibility", () => {
     assert.ok(ground);
     assert.ok(raised);
     assert.equal(raised.area_material.top_height, 6);
-    assert.equal(ground.area_material.rf_properties.attenuation_per_m, 0.6);
-    assert.equal(raised.area_material.rf_properties.attenuation_per_m, 1.5);
-    assert.equal(ground.area_material.display_color, "#A4B56A");
+    assert.equal(ground.area_material.rf_properties.attenuation_per_m, 0.15);
+    assert.equal(raised.area_material.rf_properties.attenuation_per_m, 0.5);
+    assert.equal(ground.area_material.display_color, "#3B5530");
     assert.equal("itu_material_type" in ground.area_material, false);
     assert.equal("bottom_height" in ground.area_material, false);
     assert.ok(ground.area.coordinates.length / 3 <= 40);
@@ -557,8 +557,8 @@ describe("Hamina OpenIntent material compatibility", () => {
     const foliage = stockFoliageMaterial("light");
     assert.equal(heavy.name, FOLIAGE_HEAVY_NAME);
     assert.equal(foliage.name, FOLIAGE_LIGHT_NAME);
-    assert.equal(heavy.display_color, "#3F7D2A");
-    assert.equal(foliage.display_color, "#6FA84A");
+    assert.ok(["#2D5E20", "#356B26", "#3F782C"].includes(heavy.display_color));
+    assert.ok(["#5E9240", "#6B9E48", "#76A852"].includes(foliage.display_color));
     const buildingColors = new Set(colors.concat([BUILDING_NEUTRAL_COLOR]));
     assert.equal(buildingColors.has(heavy.display_color), false);
     assert.equal(buildingColors.has(foliage.display_color), false);

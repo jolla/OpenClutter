@@ -140,7 +140,7 @@ describe("an individual tree has a stem and a raised crown", () => {
     assert.ok(under.some((a) => ringArea(oiRing(a)) < ringArea(oiRing(fullest)) * 0.9), "the bottom band is narrower");
     for (const band of treeBands) {
       assert.equal(band.area_material.transparencyEnabled, true);
-      assert.equal(band.area_material.rf_properties.attenuation_per_m, 1.5);
+      assert.equal(band.area_material.rf_properties.attenuation_per_m, 0.5);
       assert.ok(band.area_material.bottom_height < band.area_material.top_height);
     }
     assert.equal("bottom_height" in trunk.area_material, false);
@@ -150,7 +150,7 @@ describe("an individual tree has a stem and a raised crown", () => {
     const crownRing = oiRing(fullest);
     assert.ok(ringArea(trunkRing) < ringArea(crownRing));
     assert.equal(pointInRing(trunkCenter, crownRing), true);
-    assert.equal(trunk.area_material.rf_properties.attenuation_per_m, 3);
+    assert.equal(trunk.area_material.rf_properties.attenuation_per_m, 2);
     assert.ok(n >= 12, "stem corners " + n);
     let axis = true;
     for (let i = 0; i < n; i++) {
@@ -178,7 +178,7 @@ describe("an individual tree has a stem and a raised crown", () => {
     assert.ok(ringArea(oiRing(woodsTop)) < ringArea(oiRing(woodsFull)));
     for (const mass of woods) {
       assert.equal(mass.area_material.transparencyEnabled, true);
-      assert.equal(mass.area_material.rf_properties.attenuation_per_m, 1.5);
+      assert.equal(mass.area_material.rf_properties.attenuation_per_m, 0.5);
     }
     for (const a of areas) {
       const cat = built.openintent.area_materials.find((m) => m.name === a.area_material.name);
@@ -323,14 +323,21 @@ describe("an individual tree has a stem and a raised crown", () => {
     assert.ok(veg.length >= 1, "crown " + veg.length);
     const ground = under.filter((a) => !("bottom_height" in a.area_material));
     assert.equal(ground.length, 1);
-    assert.equal(ground[0].area_material.rf_properties.attenuation_per_m, 0.6);
+    assert.equal(ground[0].area_material.rf_properties.attenuation_per_m, 0.15);
     assert.ok(ground[0].area_material.top_height <= 3.2);
     const top = veg.reduce((a, b) => (a.area_material.top_height >= b.area_material.top_height ? a : b));
     assert.equal(top.area_material.top_height, 18);
     assert.ok(top.area_material.bottom_height >= 2.5, "crown is raised");
-    const ratio = ringArea(oiRing(top)) / ringArea(oiRing(ground[0]));
+    // Large crown slabs are intentionally split into rounded crowns, so the
+    // stand coverage is the combined area of the crown polygons.
+    const polygonClipping = require("polygon-clipping");
+    const crownPolys = veg.map((a) => [oiRing(a).map((p) => [p[0], p[1]])]);
+    const crownUnion = polygonClipping.union(crownPolys[0], ...crownPolys.slice(1));
+    let crownArea = 0;
+    for (const poly of crownUnion) crownArea += ringArea(poly[0]);
+    const ratio = crownArea / ringArea(oiRing(ground[0]));
     assert.ok(ratio >= 0.9, "crown covers the stand " + ratio);
     assert.equal(top.area_material.transparencyEnabled, true);
-    assert.equal(top.area_material.rf_properties.attenuation_per_m, 1.5);
+    assert.equal(top.area_material.rf_properties.attenuation_per_m, 0.5);
   });
 });

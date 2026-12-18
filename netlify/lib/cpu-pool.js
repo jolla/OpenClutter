@@ -226,6 +226,7 @@ function jobMessage(id, task, payload) {
     mergeTiles: mode.isMergeTiles(),
     scrubGaps: mode.isScrubGaps(),
     crownStyle: mode.isCrownStyle(),
+    leaves: mode.isLeafOff() ? "off" : "on",
     smoothEdges: mode.isSmoothEdges(),
     treeHeightLidar: mode.isTreeHeightLidar(),
     blockParts: mode.isBlockParts(),

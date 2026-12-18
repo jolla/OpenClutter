@@ -2012,6 +2012,7 @@ function partTop(area) {
 
 function stackedTogether(a, b) {
   if (!a || !b || a === b || !a.ringPx || !b.ringPx) return false;
+  if (a._stackId != null && b._stackId != null && a._stackId === b._stackId) return true;
   const gap = 0.5;
   const aSupports = Math.abs(partTop(a) - partBottom(b)) <= gap;
   const bSupports = Math.abs(partTop(b) - partBottom(a)) <= gap;
@@ -2034,7 +2035,14 @@ function stackedTogether(a, b) {
   const areaB = ringPxArea(b.ringPx);
   const small = Math.min(areaA, areaB);
   const large = Math.max(areaA, areaB);
-  if (!(large > 0) || small / large > 0.5) return false;
+  if (!(large > 0)) return false;
+  // Identical or near-identical rings (e.g. concave understory + crown on same outline) stay linked.
+  if (small / large >= 0.92) {
+    const ca0 = foliageCentroid(a.ringPx);
+    const cb0 = foliageCentroid(b.ringPx);
+    if (ca0 && cb0 && Math.hypot(ca0[0] - cb0[0], ca0[1] - cb0[1]) <= Math.max(2, 0.1 * Math.sqrt(large))) return true;
+  }
+  if (small / large > 0.5) return false;
   const ca = foliageCentroid(a.ringPx);
   const cb = foliageCentroid(b.ringPx);
   if (!ca || !cb) return false;
@@ -2143,8 +2151,17 @@ function seatUnderArea(area, slopeTop, frame) {
  * is under 3 m, so the cap is not pulled off the stand.
  */
 function reseatAssembledFoliage(areas, slopeTop, frame) {
-  if (!slopeTop || !areas || !areas.length || !frame) return 0;
-  if (typeof slopeTop.seat !== "function" && typeof slopeTop.previewSeat !== "function") return 0;
+  if (!areas || !areas.length || !frame) return 0;
+  let n = 0;
+  if (slopeTop && (typeof slopeTop.seat === "function" || typeof slopeTop.previewSeat === "function")) {
+    n = fixStackedFoliage(areas, slopeTop, frame);
+  }
+  breakLargeCrownSlabs(areas, frame);
+  fixFoliageOverlap(areas, frame);
+  return n;
+}
+
+function fixStackedFoliage(areas, slopeTop, frame) {
   const stacks = foliageStacks(areas);
   let n = 0;
   for (let s = 0; s < stacks.length; s++) {
@@ -2177,7 +2194,372 @@ function reseatAssembledFoliage(areas, slopeTop, frame) {
     }
     if (moved) n += moved;
   }
+  // Enforce understory top <= crown bottom within each stack so understory never overlaps its own crown.
+  for (let s = 0; s < stacks.length; s++) {
+    const stack = stacks[s];
+    let minCrownBot = Infinity;
+    for (let i = 0; i < stack.length; i++) {
+      const nm = stack[i] && stack[i].material && stack[i].material.name;
+      if (nm && isVegetationName(nm)) minCrownBot = Math.min(minCrownBot, partBottom(stack[i]));
+    }
+    if (!Number.isFinite(minCrownBot)) continue;
+    for (let i = 0; i < stack.length; i++) {
+      const a = stack[i];
+      if (!a || !a.material || !isUnderstoryOiName(a.material.name)) continue;
+      const uBot = partBottom(a);
+      const uTop = partTop(a);
+      if (uTop > minCrownBot + 0.05) {
+        const clampedThick = roundTenths(Math.min(4, minCrownBot - uBot));
+        if (clampedThick >= 2.1) {
+          const pair = understoryClipPair(clampedThick, uBot);
+          if (pair) {
+            a.material = pair.material;
+            a.clip = { typeId: pair.typeId, clipType: pair.clipType };
+          }
+        } else {
+          a._dropOverlap = true;
+        }
+      }
+    }
+  }
+  for (let i = areas.length - 1; i >= 0; i--) {
+    if (areas[i] && areas[i]._dropOverlap) areas.splice(i, 1);
+  }
   return n;
+}
+
+/** Understory never overlaps the crowns above it, then neighbouring crowns are trimmed apart in XY/Z. */
+
+/**
+ * Large fused crown slabs (over SLAB_BREAK_M2) are cut into a hex grid of
+ * rounded crowns clipped to the slab, so a wood reads as crowns instead of
+ * one block. Cells are inset so neighbours never touch, and every band of a
+ * stack uses the same grid, so the stack stays aligned. Plain 4-corner
+ * rectangles (stock or drawn blocks) are left whole. Budget capped: the
+ * biggest slabs go first and a slab is left whole when its split would not
+ * fit the vertex budget.
+ */
+const SLAB_BREAK_M2 = 500;
+const SLAB_BAND_TAPER = 0.09;
+const SLAB_INSET_M = 0.3;
+const SLAB_MIN_PIECE_M2 = 3;
+const SLAB_MIN_SPAN_M = 3.3;
+const SLAB_EXTRA_VERTEX_BUDGET = 6000;
+const SLAB_EXTRA_AREA_BUDGET = 360;
+
+function slabSpacingM(m2) {
+  if (m2 <= 2000) return 24;
+  if (m2 >= 8000) return 32;
+  return 24 + ((m2 - 2000) / 6000) * 8;
+}
+
+function slabHexRing(cx, cy, sizeX, sizeY) {
+  const ring = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (Math.PI / 3) * i;
+    ring.push([cx + sizeX * Math.cos(a), cy + sizeY * Math.sin(a)]);
+  }
+  ring.push([ring[0][0], ring[0][1]]);
+  return ring;
+}
+
+function slabInsetRing(ring, insetX, insetY) {
+  const open = openCrownRing(ring);
+  const c = foliageCentroid(ring);
+  if (!c || open.length < 3) return null;
+  let peri = 0;
+  for (let i = 0; i < open.length; i++) {
+    const p = open[i];
+    const q = open[(i + 1) % open.length];
+    peri += Math.hypot((q[0] - p[0]), (q[1] - p[1]));
+  }
+  const a = ringPxArea(ring);
+  if (!(a > 0) || !(peri > 0)) return null;
+  // Inradius estimate of the piece; shrink so the boundary moves in by ~inset.
+  const inr = (2 * a) / peri;
+  const inset = Math.sqrt(insetX * insetY);
+  const f = Math.max(0.5, Math.min(0.97, 1 - inset / Math.max(inr, inset * 2)));
+  const out = open.map((p) => [c[0] + (p[0] - c[0]) * f, c[1] + (p[1] - c[1]) * f]);
+  out.push([out[0][0], out[0][1]]);
+  return out;
+}
+
+function breakLargeCrownSlabs(areas, frame) {
+  if (!Array.isArray(areas) || !areas.length) return 0;
+  const mpuX = (frame && (frame.mpuX || frame.mpu)) || 1;
+  const mpuY = (frame && (frame.mpuY || mpuX)) || mpuX;
+  // OpenIntent widens any ring whose span is under max(4 px, 3 m).
+  const minSpanX = Math.max(SLAB_MIN_SPAN_M / mpuX, 4.2);
+  const minSpanY = Math.max(SLAB_MIN_SPAN_M / mpuY, 4.2);
+  const slabs = [];
+  for (let i = 0; i < areas.length; i++) {
+    const a = areas[i];
+    if (!a || !a.material || !a.ringPx || a.ringPx.length < 4) continue;
+    if (!isVegetationName(a.material.name)) continue;
+    if (openCrownRing(a.ringPx).length <= 4) continue;
+    const m2 = ringPxArea(a.ringPx) * mpuX * mpuY;
+    slabs.push({ idx: i, area: a, m2, big: m2 > SLAB_BREAK_M2 });
+  }
+  // A stack is split as a whole: if any crown band is a big slab, the other
+  // crown bands of that stack are cut on the same grid too.
+  const bigStacks = new Set();
+  for (const s of slabs) if (s.big && s.area._stackId != null) bigStacks.add(s.area._stackId);
+  for (let k = slabs.length - 1; k >= 0; k--) {
+    const s = slabs[k];
+    if (!s.big && !(s.area._stackId != null && bigStacks.has(s.area._stackId))) slabs.splice(k, 1);
+  }
+  // Band step: how many crown bands of the same stack sit below this one.
+  const stackBots = new Map();
+  for (const a of areas) {
+    if (!a || !a.material || a._stackId == null || !isVegetationName(a.material.name)) continue;
+    const b = Number(a.material.bottom_height) || 0;
+    if (!stackBots.has(a._stackId)) stackBots.set(a._stackId, new Set());
+    stackBots.get(a._stackId).add(Math.round(b * 10));
+  }
+  for (const s of slabs) {
+    s.step = 0;
+    const set = s.area._stackId != null ? stackBots.get(s.area._stackId) : null;
+    if (set) {
+      const b = Math.round((Number(s.area.material.bottom_height) || 0) * 10);
+      for (const v of set) if (v < b) s.step++;
+    }
+  }
+  for (let i = 0; i < 0; i++) {
+  }
+  if (!slabs.length) return 0;
+  slabs.sort((p, q) => q.m2 - p.m2);
+  let extraVerts = 0;
+  let broken = 0;
+  const replace = new Map();
+  const stackOrder = [];
+  const byStack = new Map();
+  for (const s of slabs) {
+    const key = s.area._stackId != null ? "s" + s.area._stackId : "i" + s.idx;
+    if (!byStack.has(key)) {
+      byStack.set(key, []);
+      stackOrder.push(key);
+    }
+    byStack.get(key).push(s);
+  }
+  let extraAreas = 0;
+  let full = false;
+  for (const key of stackOrder) {
+    if (full) break;
+    const group = byStack.get(key);
+    const pending = [];
+    let gVerts = 0;
+    let gAreas = 0;
+    let ok = true;
+    for (const s of group) {
+
+    const ring = closeCrownRing(openCrownRing(s.area.ringPx));
+    const box = ringBoundsPx(ring);
+    const spacing = slabSpacingM(s.m2);
+    // Flat-top hex: centre distance = spacing.
+    const size = spacing / Math.sqrt(3);
+    const sizeX = size / mpuX;
+    const sizeY = size / mpuY;
+    const dx = 1.5 * sizeX;
+    const dy = Math.sqrt(3) * sizeY;
+    const pieces = [];
+    const c0 = Math.floor(box.minX / dx) - 1;
+    const c1 = Math.ceil(box.maxX / dx) + 1;
+    const r0 = Math.floor(box.minY / dy) - 1;
+    const r1 = Math.ceil(box.maxY / dy) + 1;
+    for (let col = c0; col <= c1; col++) {
+      for (let row = r0; row <= r1; row++) {
+        const cx = col * dx;
+        const cy = row * dy + (col % 2 ? dy / 2 : 0);
+        if (cx + sizeX < box.minX || cx - sizeX > box.maxX || cy + sizeY < box.minY || cy - sizeY > box.maxY) continue;
+        const hex = slabHexRing(cx, cy, sizeX, sizeY);
+        let cut = null;
+        try {
+          cut = polygonClipping.intersection([hex], [ring]);
+        } catch {
+          cut = null;
+        }
+        for (const poly of cut || []) {
+          const r = poly && poly[0];
+          if (!r || r.length < 4) continue;
+          if (ringPxArea(r) * mpuX * mpuY < SLAB_MIN_PIECE_M2) continue;
+          const inset = slabInsetRing(r, SLAB_INSET_M / mpuX, SLAB_INSET_M / mpuY);
+          if (!inset || ringPxArea(inset) * mpuX * mpuY < SLAB_MIN_PIECE_M2) continue;
+          // Narrow edge slivers would be widened to the 3 m OpenIntent span
+          // floor on emit and spill into their neighbours, so drop them.
+          let px0 = Infinity, py0 = Infinity, px1 = -Infinity, py1 = -Infinity;
+          for (const p of inset) {
+            if (p[0] < px0) px0 = p[0];
+            if (p[0] > px1) px1 = p[0];
+            if (p[1] < py0) py0 = p[1];
+            if (p[1] > py1) py1 = p[1];
+          }
+          if (px1 - px0 < minSpanX || py1 - py0 < minSpanY) continue;
+          if (s.step > 0) {
+            const c = foliageCentroid(inset);
+            const f = Math.max(0.55, 1 - SLAB_BAND_TAPER * s.step);
+            if (c) {
+              const tap = inset.map((p) => [c[0] + (p[0] - c[0]) * f, c[1] + (p[1] - c[1]) * f]);
+              if (ringPxArea(tap) * mpuX * mpuY >= SLAB_MIN_PIECE_M2) pieces.push(tap);
+              continue;
+            }
+          }
+          pieces.push(inset);
+        }
+      }
+    }
+    if (pieces.length < 2 && !(pieces.length === 1 && !s.big && s.step > 0)) {
+      if (s.big) ok = false;
+      continue;
+    }
+    const before = s.area.ringPx.length;
+    const after = pieces.reduce((n, p) => n + p.length, 0);
+    gVerts += after - before;
+    gAreas += pieces.length - 1;
+    pending.push({ idx: s.idx, pieces });
+    }
+    if (!ok || !pending.length) continue;
+    if (extraVerts + gVerts > SLAB_EXTRA_VERTEX_BUDGET || extraAreas + gAreas > SLAB_EXTRA_AREA_BUDGET) {
+      full = true;
+      continue;
+    }
+    extraVerts += gVerts;
+    extraAreas += gAreas;
+    for (const p of pending) {
+      replace.set(p.idx, p.pieces);
+      broken++;
+    }
+  }
+  if (!replace.size) return 0;
+  const out = [];
+  for (let i = 0; i < areas.length; i++) {
+    const pieces = replace.get(i);
+    if (!pieces) {
+      out.push(areas[i]);
+      continue;
+    }
+    for (const p of pieces) out.push(Object.assign({}, areas[i], { ringPx: p }));
+  }
+  areas.length = 0;
+  for (const a of out) areas.push(a);
+  return broken;
+}
+
+function fixFoliageOverlap(areas, frame) {
+  const stacks = foliageStacks(areas);
+  for (let s = 0; s < stacks.length; s++) {
+    const stack = stacks[s];
+    let minCrownBot = Infinity;
+    for (let i = 0; i < stack.length; i++) {
+      const nm = stack[i] && stack[i].material && stack[i].material.name;
+      if (nm && isVegetationName(nm)) minCrownBot = Math.min(minCrownBot, partBottom(stack[i]));
+    }
+    if (!Number.isFinite(minCrownBot)) continue;
+    for (let i = 0; i < stack.length; i++) {
+      const a = stack[i];
+      if (!a || !a.material || !isUnderstoryOiName(a.material.name)) continue;
+      const uBot = partBottom(a);
+      const uTop = partTop(a);
+      if (uTop > minCrownBot + 0.05) {
+        const clampedThick = roundTenths(Math.min(4, minCrownBot - uBot));
+        if (clampedThick >= 2.1) {
+          const pair = understoryClipPair(clampedThick, uBot);
+          if (pair) {
+            a.material = pair.material;
+            a.clip = { typeId: pair.typeId, clipType: pair.clipType };
+          }
+        } else {
+          a._dropOverlap = true;
+        }
+      }
+    }
+  }
+  for (let i = areas.length - 1; i >= 0; i--) {
+    if (areas[i] && areas[i]._dropOverlap) areas.splice(i, 1);
+  }
+  deoverlapFoliageCrowns(areas, frame);
+}
+
+/**
+ * Remove 3D Z-overlap between crown polygons from different stacks so
+ * adjacent canopies do not double- or triple-attenuate in Hamina.
+ */
+function deoverlapFoliageCrowns(areas, frame) {
+  if (!Array.isArray(areas) || areas.length < 2) return 0;
+  const mpuX = (frame && (frame.mpuX || frame.mpu)) || 1;
+  const mpuY = (frame && (frame.mpuY || mpuX)) || mpuX;
+  const minAreaPx = 1 / Math.max(mpuX * mpuY, 1e-6);
+  const crowns = [];
+  for (let i = 0; i < areas.length; i++) {
+    const a = areas[i];
+    if (!a || !a.material || !a.ringPx || a.ringPx.length < 4) continue;
+    if (!isVegetationName(a.material.name)) continue;
+    crowns.push({
+      idx: i,
+      area: a,
+      pxArea: ringPxArea(a.ringPx),
+      box: ringBoundsPx(a.ringPx),
+      bot: partBottom(a),
+      top: partTop(a),
+    });
+  }
+  // Keep larger polygons intact; trim smaller overlapping neighbours from other stacks.
+  crowns.sort((a, b) => b.pxArea - a.pxArea);
+  const kept = [];
+  const dropIdx = new Set();
+  let trimmed = 0;
+  for (let i = 0; i < crowns.length; i++) {
+    const cur = crowns[i];
+    const blockers = [];
+    for (let j = 0; j < kept.length; j++) {
+      const k = kept[j];
+      if (cur.area._stackId != null && cur.area._stackId === k.area._stackId) continue;
+      if (Math.min(cur.top, k.top) - Math.max(cur.bot, k.bot) <= 0.2) continue;
+      if (cur.box.maxX <= k.box.minX || k.box.maxX <= cur.box.minX || cur.box.maxY <= k.box.minY || k.box.maxY <= cur.box.minY) continue;
+      blockers.push(k);
+    }
+    if (!blockers.length) {
+      kept.push(cur);
+      continue;
+    }
+    let subject = [[closeCrownRing(openCrownRing(cur.area.ringPx))]];
+    let ok = true;
+    for (let b = 0; b < blockers.length && subject.length; b++) {
+      try {
+        subject = polygonClipping.difference(subject, [[closeCrownRing(openCrownRing(blockers[b].area.ringPx))]]);
+      } catch {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) {
+      kept.push(cur);
+      continue;
+    }
+    let best = null;
+    let bestA = 0;
+    for (let p = 0; p < (subject || []).length; p++) {
+      const r = subject[p] && subject[p][0];
+      if (!r || r.length < 4) continue;
+      const ra = ringPxArea(r);
+      if (ra > bestA) { bestA = ra; best = r; }
+    }
+    if (!best || bestA < minAreaPx) {
+      dropIdx.add(cur.idx);
+      trimmed++;
+    } else {
+      cur.area.ringPx = best;
+      cur.box = ringBoundsPx(best);
+      cur.pxArea = bestA;
+      kept.push(cur);
+      trimmed++;
+    }
+  }
+  if (dropIdx.size) {
+    for (let i = areas.length - 1; i >= 0; i--) {
+      if (dropIdx.has(i)) areas.splice(i, 1);
+    }
+  }
+  return trimmed;
 }
 
 /** Keep at most `maxPts` corners. A sawtooth edge makes the slope cut drop area and seat the whole stand on one sample. */
@@ -3751,10 +4133,41 @@ function assembleFoliage(polygonsIn, frame, buildingAabbs, affine, opts, meta) {
         if (!best || best.length < 4) continue;
         part.ringPx = best;
       }
+      let emitRing = part.ringPx;
+      let emitMat = part.material;
+      let emitClip = part.clip;
+      if (exportMode.isLeafOff() && emitMat && isVegetationName(emitMat.name) && emitRing && emitRing.length >= 4) {
+        // Leaf-off winter visuals: inset crown ~11% (bare outer twigs) and raise bottom +0.8 m.
+        const c0 = foliageCentroid(emitRing);
+        if (c0) {
+          const scaled = emitRing.map((p) => [c0[0] + (p[0] - c0[0]) * 0.89, c0[1] + (p[1] - c0[1]) * 0.89]);
+          if (ringPxArea(scaled) >= 1 / Math.max(((frame && frame.mpuX) || 1) * ((frame && frame.mpuY) || 1), 1e-6)) {
+            emitRing = scaled;
+          }
+        }
+        const curBot = Number(emitMat.bottom_height) >= 1 ? Number(emitMat.bottom_height) : 0;
+        const curTop = Number(emitMat.top_height) || 0;
+        const curThick = roundTenths(curTop - curBot);
+        if (curThick > 3.2) {
+          const newBot = roundTenths(Math.max(1, curBot + 0.8));
+          const newThick = roundTenths(curTop - newBot);
+          if (newThick >= 2.1) {
+            const tierName = String(emitMat.name).indexOf("Light") >= 0 ? "light" : "heavy";
+            const baseMat = materialForVegetation(newThick, tierName) || bareCanopy(emitMat, newThick);
+            if (emitMat.display_color) baseMat.display_color = emitMat.display_color;
+            const raised = liftFoliagePair(baseMat, newBot);
+            if (raised && raised.material) {
+              emitMat = raised.material;
+              emitClip = { typeId: raised.typeId, clipType: raised.clipType };
+            }
+          }
+        }
+      }
       oiAreas.push({
-        ringPx: part.ringPx,
-        material: part.material,
-        clip: part.clip,
+        _stackId: r,
+        ringPx: emitRing,
+        material: emitMat,
+        clip: emitClip,
         kind: row.slopePiece && i === 0 ? "slope" : i === 0 ? "canopy" : "layer",
         shape: area.shape || "polygon",
         keepOutPx,
@@ -3768,6 +4181,7 @@ function assembleFoliage(polygonsIn, frame, buildingAabbs, affine, opts, meta) {
     if (prof && r === pending.length - 1) profile.add("stack", profile.msSince(tProf));
     const trunk = row.trunk;
     if (!trunk) continue;
+    trunk._stackId = r;
     oiAreas.push(trunk);
     if (trunk.ringPx) overlayRings.push(trunk.ringPx);
     pushFoliageClip(trunk.clip, trunk.ringPx, frame, affine, seenClip, clipTypes, clipZones);
@@ -3817,6 +4231,7 @@ module.exports = {
   polygonsFromCrowns,
   assembleFoliage,
   reseatAssembledFoliage,
+  breakLargeCrownSlabs,
   syncFoliageClips,
   facetCrownParts,
   openEdgeShare,

@@ -1235,13 +1235,13 @@ describe("foliage height from floor on a slope", () => {
     assert.ok(under.length >= 1, "understory " + under.length);
     assert.ok(crowns.length >= 1, "crown " + crowns.length);
     for (const area of under) {
-      assert.equal(area.area_material.rf_properties.attenuation_per_m, 0.6);
+      assert.equal(area.area_material.rf_properties.attenuation_per_m, 0.15);
       const span = area.area_material.top_height - area.area_material.bottom_height;
       assert.ok(span >= 2.5 && span <= 3.2, "understory " + span);
       assert.equal(area.area_material.transparencyEnabled, true);
     }
     for (const area of crowns) {
-      assert.equal(area.area_material.rf_properties.attenuation_per_m, 1.5);
+      assert.equal(area.area_material.rf_properties.attenuation_per_m, 0.5);
       assert.equal(area.area_material.transparencyEnabled, true);
     }
     const base = Math.min(...lifted.map((a) => a.area_material.bottom_height));
@@ -1290,13 +1290,13 @@ describe("foliage height from floor on a slope", () => {
     assert.ok(thick.length >= 2, "uphill measured canopy is lifted");
     for (const area of valley) {
       assert.equal("bottom_height" in area.area_material, false);
-      assert.equal(area.area_material.rf_properties.attenuation_per_m, 0.6);
+      assert.equal(area.area_material.rf_properties.attenuation_per_m, 0.15);
       assert.ok(area.area_material.top_height <= 3.2);
     }
     const valleyCrown = areas.find((a) => String(a.area_material.name).indexOf("Foliage - Heavy") === 0 && a.area_material.bottom_height >= 2.5 && a.area_material.bottom_height < 20);
     assert.ok(valleyCrown, "valley crown is raised");
     assert.equal(valleyCrown.area_material.top_height, 14.2);
-    assert.equal(valleyCrown.area_material.rf_properties.attenuation_per_m, 1.5);
+    assert.equal(valleyCrown.area_material.rf_properties.attenuation_per_m, 0.5);
     const stockTop = 19.68 / 3.280839895;
     const hillBase = Math.min(...hill.map((a) => a.area_material.bottom_height));
     const hillHigh = Math.max(...hill.map((a) => a.area_material.bottom_height));
@@ -1317,8 +1317,8 @@ describe("foliage height from floor on a slope", () => {
       "display_color",
       "transparencyEnabled",
     ]);
-    assert.equal(hillMat.rf_properties.attenuation_per_m, 1);
-    assert.equal(hillMat.display_color, "#6FA84A");
+    assert.equal(hillMat.rf_properties.attenuation_per_m, 0.35);
+    assert.ok(["#5E9240", "#6B9E48", "#76A852"].includes(hillMat.display_color));
     const gold = built.openintent.area_materials.slice(0, 4).map((m) => m.name);
     assert.deepEqual(gold, ["Building - One Floor", "Building - Two Floor", "Building - Five Floor", "Building - Ten Floor"]);
     assert.ok(built.openintent.area_materials.some((m) => m.name === hillMat.name));
@@ -1348,7 +1348,7 @@ describe("foliage height from floor on a slope", () => {
     }
     if (thick.length > 2) assert.ok(thickHigh > thickBase + 1, "measured canopy follows the slope");
     assert.match(thickMat.name, /^Foliage - Heavy /);
-    assert.equal(thickMat.rf_properties.attenuation_per_m, 1.5);
+    assert.equal(thickMat.rf_properties.attenuation_per_m, 0.5);
     const thickZone = built.clipboard.attenuatingZones.find((z) => {
       const t = built.clipboard.attenuatingZoneTypes.find((type) => type.id === z.typeId);
       return t && t.bottomEdge === thickMat.bottom_height && t.topEdge === thickMat.top_height;

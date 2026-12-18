@@ -133,11 +133,44 @@ const OI_FOLIAGE_TOP_M = 19.68 / FT_PER_M;
 const STOCK_HEIGHT_TOL_M = 0.25;
 const FOLIAGE_HEAVY_NAME = "Foliage - Heavy";
 const FOLIAGE_LIGHT_NAME = "Foliage - Light";
-const FOLIAGE_HEAVY_COLOR = "#3F7D2A";
-const FOLIAGE_LIGHT_COLOR = "#6FA84A";
-/** Outdoor tune. Hamina's indoor picker is 2 dB/m; a long canopy never saturates. */
-const FOLIAGE_HEAVY_DB = 1.5;
-const FOLIAGE_LIGHT_DB = 1;
+const FOLIAGE_HEAVY_TONES = ["#2D5E20", "#356B26", "#3F782C"];
+const FOLIAGE_LIGHT_TONES = ["#5E9240", "#6B9E48", "#76A852"];
+const FOLIAGE_HEAVY_LEAF_OFF_TONES = ["#6F6458", "#7A6F62", "#857A6C"];
+const FOLIAGE_LIGHT_LEAF_OFF_TONES = ["#8F8476", "#9B8F80", "#A49889"];
+const FOLIAGE_HEAVY_COLOR = FOLIAGE_HEAVY_TONES[1];
+const FOLIAGE_LIGHT_COLOR = FOLIAGE_LIGHT_TONES[1];
+/** Outdoor 5 GHz linear tune (Weissberger / ITU-R P.833 10-60 m match). */
+const FOLIAGE_HEAVY_DB = 0.5;
+const FOLIAGE_LIGHT_DB = 0.35;
+const FOLIAGE_HEAVY_LEAF_OFF_DB = 0.25;
+const FOLIAGE_LIGHT_LEAF_OFF_DB = 0.15;
+
+function leafOff() {
+  return require("./export-mode").isLeafOff();
+}
+
+function foliageTone(tier, heightM) {
+  const off = leafOff();
+  const list = tier === "light"
+    ? (off ? FOLIAGE_LIGHT_LEAF_OFF_TONES : FOLIAGE_LIGHT_TONES)
+    : (off ? FOLIAGE_HEAVY_LEAF_OFF_TONES : FOLIAGE_HEAVY_TONES);
+  const h = Number(heightM);
+  if (!(h > 0)) return list[1];
+  const idx = Math.abs(Math.round(h * 10)) % list.length;
+  return list[idx];
+}
+
+function foliageDb(tier) {
+  const off = leafOff();
+  if (tier === "light") return off ? FOLIAGE_LIGHT_LEAF_OFF_DB : FOLIAGE_LIGHT_DB;
+  return off ? FOLIAGE_HEAVY_LEAF_OFF_DB : FOLIAGE_HEAVY_DB;
+}
+
+function allowedFoliageColors(tier) {
+  return tier === "light"
+    ? FOLIAGE_LIGHT_TONES.concat(FOLIAGE_LIGHT_LEAF_OFF_TONES, ["#6FA84A"])
+    : FOLIAGE_HEAVY_TONES.concat(FOLIAGE_HEAVY_LEAF_OFF_TONES, ["#3F7D2A"]);
+}
 
 const OI_VEGETATION_NAMES = [FOLIAGE_HEAVY_NAME, FOLIAGE_LIGHT_NAME];
 
@@ -663,8 +696,9 @@ function measuredFoliageMaterial(heightM) {
   const h = roundHeightM(heightM);
   if (!h) return null;
   const name = "Foliage " + h.toFixed(1) + " m";
-  const color = h >= 12 ? "#3F7D2A" : "#6FA84A";
-  const db = h >= 12 ? FOLIAGE_HEAVY_DB : FOLIAGE_LIGHT_DB;
+  const tier = h >= 12 ? "heavy" : "light";
+  const color = foliageTone(tier, h);
+  const db = foliageDb(tier);
   return {
     material: oiMaterial(name, color, h, db),
     clipType: clipType(idFor("foliage-m-", h), name, color, h, db, {
@@ -694,21 +728,29 @@ function measuredTrunkMaterial(heightM) {
  * trunk at 10 dB/m. The stem stays that narrow; the rate is not 10.
  */
 const TRUNK_COLOR = "#8B6B4F";
-const TRUNK_DB = 3;
+const TRUNK_LEAF_OFF_COLOR = "#5C5246";
+function trunkColor() {
+  return leafOff() ? TRUNK_LEAF_OFF_COLOR : TRUNK_COLOR;
+}
+const TRUNK_DB = 2;
 const TRUNK_NAME = /^Foliage - Trunk (\d+\.\d)$/;
 const LIFTED_TRUNK_NAME = /^Foliage - Trunk (\d+\.\d) @ (\d+\.\d)$/;
 
 /**
- * Light trunk zone under a stand. About 0.6 dB/m, between the 0.5 and 0.8
- * outdoor range. Paler than the crown so the two layers read apart.
+ * Light trunk zone under a stand. Dark shade green tucked under the crown
+ * (0.15 dB/m leaf-on, 0.10 dB/m leaf-off), capped at 4 m thick.
  */
-const UNDERSTORY_COLOR = "#A4B56A";
-/** forest=crowns understory prototype: a shade green under the crown, not a pale slab. */
+const UNDERSTORY_COLOR = "#3B5530";
 const UNDERSTORY_SHADE_COLOR = "#3B5530";
+const UNDERSTORY_LEAF_OFF_COLOR = "#5E5448";
 function understoryColor() {
-  return require("./export-mode").understoryStyle() ? UNDERSTORY_SHADE_COLOR : UNDERSTORY_COLOR;
+  return leafOff() ? UNDERSTORY_LEAF_OFF_COLOR : UNDERSTORY_SHADE_COLOR;
 }
-const UNDERSTORY_DB = 0.6;
+const UNDERSTORY_DB = 0.15;
+const UNDERSTORY_LEAF_OFF_DB = 0.1;
+function understoryDb() {
+  return leafOff() ? UNDERSTORY_LEAF_OFF_DB : UNDERSTORY_DB;
+}
 const UNDERSTORY_NAME = /^Foliage - Understory (\d+\.\d)$/;
 const LIFTED_UNDERSTORY_NAME = /^Foliage - Understory (\d+\.\d) @ (\d+\.\d)$/;
 
@@ -723,12 +765,9 @@ function standUnderstoryM(heightM, tier) {
   if (!(h >= 6)) return 0;
   let base = 3;
   if (tier === "heavy" && h >= 22) {
-    base = roundTenths(h * 0.35);
-    const lo = roundTenths(h * 0.3);
-    const hi = roundTenths(h * 0.4);
-    if (base < lo) base = lo;
-    if (base > hi) base = hi;
+    base = roundTenths(Math.min(4, h * 0.35));
   }
+  if (base > 4) base = 4;
   if (!(base >= 2.5)) return 0;
   const crown = roundTenths(h - base);
   if (!(crown >= 2.5)) return 0;
@@ -782,7 +821,7 @@ function trunkOiMaterial(stemM, groundM) {
       rf_properties: { attenuation_per_m: TRUNK_DB },
       top_height: roundTenths(ground + stem),
       bottom_height: ground,
-      display_color: TRUNK_COLOR,
+      display_color: trunkColor(),
       transparencyEnabled: true,
     };
   }
@@ -790,7 +829,7 @@ function trunkOiMaterial(stemM, groundM) {
     name,
     rf_properties: { attenuation_per_m: TRUNK_DB },
     top_height: stem,
-    display_color: TRUNK_COLOR,
+    display_color: trunkColor(),
     transparencyEnabled: true,
   };
 }
@@ -807,7 +846,7 @@ function trunkClipPair(stemM, groundM) {
     clipType: {
       id,
       name: mat.name,
-      color: TRUNK_COLOR,
+      color: trunkColor(),
       shortcutKey: "",
       topEdge: mat.top_height,
       bottomEdge: lifted ? ground : null,
@@ -834,7 +873,7 @@ function understoryOiMaterial(heightM, groundM) {
   if (ground >= LIFT_LOCAL_M) {
     return {
       name: name + " @ " + ground.toFixed(1),
-      rf_properties: { attenuation_per_m: UNDERSTORY_DB },
+      rf_properties: { attenuation_per_m: understoryDb() },
       top_height: roundTenths(ground + h),
       bottom_height: ground,
       display_color: understoryColor(),
@@ -843,7 +882,7 @@ function understoryOiMaterial(heightM, groundM) {
   }
   return {
     name,
-    rf_properties: { attenuation_per_m: UNDERSTORY_DB },
+    rf_properties: { attenuation_per_m: understoryDb() },
     top_height: h,
     display_color: understoryColor(),
     transparencyEnabled: true,
@@ -867,7 +906,7 @@ function understoryClipPair(heightM, groundM) {
       shortcutKey: "",
       topEdge: mat.top_height,
       bottomEdge: lifted ? ground : null,
-      attenuationDbPerMeter: UNDERSTORY_DB,
+      attenuationDbPerMeter: understoryDb(),
       ituRModelEnabled: true,
       transparencyEnabled: true,
     },
@@ -884,7 +923,7 @@ function canonicalUnderstory(material) {
     if (keys.length !== 6) return null;
     if (!keys.every((k) => ["name", "rf_properties", "top_height", "bottom_height", "display_color", "transparencyEnabled"].includes(k))) return null;
     const canon = understoryOiMaterial(Number(lifted[1]), Number(lifted[2]));
-    if (canon && material.display_color !== canon.display_color && [UNDERSTORY_COLOR, UNDERSTORY_SHADE_COLOR].includes(material.display_color)) canon.display_color = material.display_color;
+    if (canon && material.display_color !== canon.display_color && [UNDERSTORY_COLOR, UNDERSTORY_SHADE_COLOR, UNDERSTORY_LEAF_OFF_COLOR, "#A4B56A"].includes(material.display_color)) canon.display_color = material.display_color;
     if (!canon || JSON.stringify(material) !== JSON.stringify(canon)) return null;
     return canon;
   }
@@ -894,7 +933,7 @@ function canonicalUnderstory(material) {
   if (keys.length !== 5) return null;
   if (!keys.every((k) => ["name", "rf_properties", "top_height", "display_color", "transparencyEnabled"].includes(k))) return null;
   const canon = understoryOiMaterial(Number(plain[1]), 0);
-  if (canon && material.display_color !== canon.display_color && [UNDERSTORY_COLOR, UNDERSTORY_SHADE_COLOR].includes(material.display_color)) canon.display_color = material.display_color;
+  if (canon && material.display_color !== canon.display_color && [UNDERSTORY_COLOR, UNDERSTORY_SHADE_COLOR, UNDERSTORY_LEAF_OFF_COLOR, "#A4B56A"].includes(material.display_color)) canon.display_color = material.display_color;
   if (!canon || JSON.stringify(material) !== JSON.stringify(canon)) return null;
   return canon;
 }
@@ -1087,17 +1126,29 @@ function materialForBuilding(heightM, areaM2, opts) {
 function materialForVegetation(heightM, kind) {
   const tier = foliageTier(heightM, kind);
   const heavy = tier === "heavy";
-  const stock = heavy ? FOLIAGE_HEAVY : FOLIAGE_LIGHT;
   const h = roundHeightM(heightM);
-  if (!h || Math.abs(h - OI_FOLIAGE_TOP_M) <= STOCK_HEIGHT_TOL_M) return cloneMaterial(stock);
+  if (!h || Math.abs(h - OI_FOLIAGE_TOP_M) <= STOCK_HEIGHT_TOL_M) {
+    return foliageOiMaterial(
+      heavy ? FOLIAGE_HEAVY_NAME : FOLIAGE_LIGHT_NAME,
+      foliageTone(tier, OI_FOLIAGE_TOP_M),
+      OI_FOLIAGE_TOP_M,
+      foliageDb(tier)
+    );
+  }
   const name = (heavy ? FOLIAGE_HEAVY_NAME : FOLIAGE_LIGHT_NAME) + " " + h.toFixed(1);
   if (!isVegetationOiName(name)) return null;
-  return foliageOiMaterial(name, heavy ? FOLIAGE_HEAVY_COLOR : FOLIAGE_LIGHT_COLOR, h, heavy ? FOLIAGE_HEAVY_DB : FOLIAGE_LIGHT_DB);
+  return foliageOiMaterial(name, foliageTone(tier, h), h, foliageDb(tier));
 }
 
 /** Exact picker object. kind is "heavy" or "light". */
 function stockFoliageMaterial(kind) {
-  return cloneMaterial(kind === "light" ? FOLIAGE_LIGHT : FOLIAGE_HEAVY);
+  const tier = kind === "light" ? "light" : "heavy";
+  return foliageOiMaterial(
+    tier === "light" ? FOLIAGE_LIGHT_NAME : FOLIAGE_HEAVY_NAME,
+    foliageTone(tier, OI_FOLIAGE_TOP_M),
+    OI_FOLIAGE_TOP_M,
+    foliageDb(tier)
+  );
 }
 
 /**
@@ -1133,6 +1184,9 @@ function canonicalLiftedFoliage(material) {
   const base = materialForVegetation(thickness, tier);
   if (!base) return null;
   const canon = liftedFoliageMaterial(base, material.bottom_height);
+  if (canon && material.display_color !== canon.display_color && allowedFoliageColors(tier).includes(material.display_color)) {
+    canon.display_color = material.display_color;
+  }
   if (!canon || JSON.stringify(material) !== JSON.stringify(canon)) return null;
   return canon;
 }
@@ -1174,7 +1228,7 @@ const OUTDOOR_SPECS = {
   wall: { label: "Wall", db: 8, color: "#8E8680", transparent: false },
   fence: { label: "Fence", db: 1, color: "#9AA3AD", transparent: false },
   retaining: { label: "Retaining wall", db: 6, color: "#7A736C", transparent: false },
-  hedge: { label: "Hedge", db: 1, color: FOLIAGE_LIGHT_COLOR, transparent: true },
+  hedge: { label: "Hedge", db: 1, color: "#6FA84A", transparent: true },
   pole: { label: "Light pole", db: 10, color: "#FFC20E", transparent: false },
   water: { label: "Water", db: 0.1, color: "#3D7EA6", transparent: false },
   guideway: { label: "Guideway", db: 9, color: "#6A6560", transparent: false },
@@ -1388,13 +1442,20 @@ function canonicalAreaMaterial(material) {
     return cloneMaterial(cat);
   }
   if (isStockFoliageName(name)) {
-    const cat = STOCK_FOLIAGE_BY_NAME[name];
+    const tier = name === FOLIAGE_LIGHT_NAME ? "light" : "heavy";
+    const cat = stockFoliageMaterial(tier);
+    if (cat && material.display_color !== cat.display_color && allowedFoliageColors(tier).includes(material.display_color)) {
+      cat.display_color = material.display_color;
+    }
     if (!cat || JSON.stringify(material) !== JSON.stringify(cat)) return null;
     return cloneMaterial(cat);
   }
   if (!isVegetationOiName(name)) return null;
   const kind = name.indexOf(FOLIAGE_HEAVY_NAME) === 0 ? "heavy" : "light";
   const canon = materialForVegetation(material.top_height, kind);
+  if (canon && material.display_color !== canon.display_color && allowedFoliageColors(kind).includes(material.display_color)) {
+    canon.display_color = material.display_color;
+  }
   if (!canon || JSON.stringify(material) !== JSON.stringify(canon)) return null;
   return cloneMaterial(canon);
 }
