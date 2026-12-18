@@ -235,7 +235,13 @@ function mergeFoliage(parts, meta) {
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i];
     if (!part) continue;
-    if (part.oiAreas) oiAreas.push.apply(oiAreas, part.oiAreas);
+    if (part.oiAreas) {
+      for (let k = 0; k < part.oiAreas.length; k++) {
+        const a = part.oiAreas[k];
+        if (a && a._stackId != null) a._stackId = i + ":" + a._stackId;
+        oiAreas.push(a);
+      }
+    }
     if (part.clipZones) clipZones.push.apply(clipZones, part.clipZones);
     if (part.overlayRings) overlayRings.push.apply(overlayRings, part.overlayRings);
     if (part.materials) materials.push.apply(materials, part.materials);

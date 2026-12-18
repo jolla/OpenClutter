@@ -2241,7 +2241,7 @@ function fixStackedFoliage(areas, slopeTop, frame) {
  */
 const SLAB_BREAK_M2 = 500;
 const SLAB_BAND_TAPER = 0.09;
-const SLAB_INSET_M = 0.3;
+const SLAB_INSET_M = 0.06;
 const SLAB_MIN_PIECE_M2 = 3;
 const SLAB_MIN_SPAN_M = 3.3;
 const SLAB_EXTRA_VERTEX_BUDGET = 6000;
@@ -2278,7 +2278,7 @@ function slabInsetRing(ring, insetX, insetY) {
   // Inradius estimate of the piece; shrink so the boundary moves in by ~inset.
   const inr = (2 * a) / peri;
   const inset = Math.sqrt(insetX * insetY);
-  const f = Math.max(0.5, Math.min(0.97, 1 - inset / Math.max(inr, inset * 2)));
+  const f = Math.max(0.5, Math.min(0.995, 1 - inset / Math.max(inr, inset * 2)));
   const out = open.map((p) => [c[0] + (p[0] - c[0]) * f, c[1] + (p[1] - c[1]) * f]);
   out.push([out[0][0], out[0][1]]);
   return out;
@@ -2361,7 +2361,8 @@ function breakLargeCrownSlabs(areas, frame) {
     const sizeY = size / mpuY;
     const dx = 1.5 * sizeX;
     const dy = Math.sqrt(3) * sizeY;
-    const pieces = [];
+    const rawPieces = [];
+    const slivers = [];
     const c0 = Math.floor(box.minX / dx) - 1;
     const c1 = Math.ceil(box.maxX / dx) + 1;
     const r0 = Math.floor(box.minY / dy) - 1;
@@ -2381,31 +2382,52 @@ function breakLargeCrownSlabs(areas, frame) {
         for (const poly of cut || []) {
           const r = poly && poly[0];
           if (!r || r.length < 4) continue;
-          if (ringPxArea(r) * mpuX * mpuY < SLAB_MIN_PIECE_M2) continue;
-          const inset = slabInsetRing(r, SLAB_INSET_M / mpuX, SLAB_INSET_M / mpuY);
-          if (!inset || ringPxArea(inset) * mpuX * mpuY < SLAB_MIN_PIECE_M2) continue;
-          // Narrow edge slivers would be widened to the 3 m OpenIntent span
-          // floor on emit and spill into their neighbours, so drop them.
-          let px0 = Infinity, py0 = Infinity, px1 = -Infinity, py1 = -Infinity;
-          for (const p of inset) {
-            if (p[0] < px0) px0 = p[0];
-            if (p[0] > px1) px1 = p[0];
-            if (p[1] < py0) py0 = p[1];
-            if (p[1] > py1) py1 = p[1];
+          const b = ringBoundsPx(r);
+          const m2r = ringPxArea(r) * mpuX * mpuY;
+          if (m2r < SLAB_MIN_PIECE_M2 || b.maxX - b.minX < minSpanX || b.maxY - b.minY < minSpanY) {
+            slivers.push({ r, b, c: foliageCentroid(r) });
+          } else {
+            rawPieces.push({ r, b, c: foliageCentroid(r) });
           }
-          if (px1 - px0 < minSpanX || py1 - py0 < minSpanY) continue;
-          if (s.step > 0) {
-            const c = foliageCentroid(inset);
-            const f = Math.max(0.55, 1 - SLAB_BAND_TAPER * s.step);
-            if (c) {
-              const tap = inset.map((p) => [c[0] + (p[0] - c[0]) * f, c[1] + (p[1] - c[1]) * f]);
-              if (ringPxArea(tap) * mpuX * mpuY >= SLAB_MIN_PIECE_M2) pieces.push(tap);
-              continue;
-            }
-          }
-          pieces.push(inset);
         }
       }
+    }
+    // Fold narrow edge slivers into an adjacent piece so canopy recall is not lost at slab edges.
+    for (const sl of slivers) {
+      if (!sl.c || !rawPieces.length) continue;
+      let best = null;
+      let bestD = Infinity;
+      for (const rp of rawPieces) {
+        if (sl.b.maxX < rp.b.minX - 1 || rp.b.maxX < sl.b.minX - 1 || sl.b.maxY < rp.b.minY - 1 || rp.b.maxY < sl.b.minY - 1) continue;
+        const d = Math.hypot(sl.c[0] - rp.c[0], sl.c[1] - rp.c[1]);
+        if (d < bestD) { bestD = d; best = rp; }
+      }
+      if (!best) continue;
+      try {
+        const u = polygonClipping.union([[best.r]], [[sl.r]]);
+        if (u && u.length === 1 && u[0] && u[0][0] && u[0][0].length >= 4) {
+          best.r = u[0][0];
+          best.b = ringBoundsPx(best.r);
+          best.c = foliageCentroid(best.r);
+        }
+      } catch {}
+    }
+    const pieces = [];
+    for (const rp of rawPieces) {
+      const inset = slabInsetRing(rp.r, SLAB_INSET_M / mpuX, SLAB_INSET_M / mpuY);
+      if (!inset || ringPxArea(inset) * mpuX * mpuY < SLAB_MIN_PIECE_M2) continue;
+      const b = ringBoundsPx(inset);
+      if (b.maxX - b.minX < minSpanX || b.maxY - b.minY < minSpanY) continue;
+      if (s.step > 0) {
+        const c = foliageCentroid(inset);
+        const f = Math.max(0.55, 1 - SLAB_BAND_TAPER * s.step);
+        if (c) {
+          const tap = inset.map((p) => [c[0] + (p[0] - c[0]) * f, c[1] + (p[1] - c[1]) * f]);
+          if (ringPxArea(tap) * mpuX * mpuY >= SLAB_MIN_PIECE_M2) pieces.push(tap);
+          continue;
+        }
+      }
+      pieces.push(inset);
     }
     if (pieces.length < 2 && !(pieces.length === 1 && !s.big && s.step > 0)) {
       if (s.big) ok = false;
@@ -2506,6 +2528,7 @@ function deoverlapFoliageCrowns(areas, frame) {
   crowns.sort((a, b) => b.pxArea - a.pxArea);
   const kept = [];
   const dropIdx = new Set();
+  const extraAreas = [];
   let trimmed = 0;
   for (let i = 0; i < crowns.length; i++) {
     const cur = crowns[i];
@@ -2535,22 +2558,34 @@ function deoverlapFoliageCrowns(areas, frame) {
       kept.push(cur);
       continue;
     }
-    let best = null;
-    let bestA = 0;
+    const pieces = [];
     for (let p = 0; p < (subject || []).length; p++) {
       const r = subject[p] && subject[p][0];
       if (!r || r.length < 4) continue;
       const ra = ringPxArea(r);
-      if (ra > bestA) { bestA = ra; best = r; }
+      if (ra >= minAreaPx) pieces.push({ r, ra });
     }
-    if (!best || bestA < minAreaPx) {
+    if (!pieces.length) {
       dropIdx.add(cur.idx);
       trimmed++;
     } else {
-      cur.area.ringPx = best;
-      cur.box = ringBoundsPx(best);
-      cur.pxArea = bestA;
+      pieces.sort((a, b) => b.ra - a.ra);
+      cur.area.ringPx = pieces[0].r;
+      cur.box = ringBoundsPx(pieces[0].r);
+      cur.pxArea = pieces[0].ra;
       kept.push(cur);
+      for (let p = 1; p < pieces.length; p++) {
+        const extra = Object.assign({}, cur.area, { ringPx: pieces[p].r });
+        extraAreas.push(extra);
+        kept.push({
+          idx: -1,
+          area: extra,
+          pxArea: pieces[p].ra,
+          box: ringBoundsPx(pieces[p].r),
+          bot: cur.bot,
+          top: cur.top,
+        });
+      }
       trimmed++;
     }
   }
@@ -2559,6 +2594,7 @@ function deoverlapFoliageCrowns(areas, frame) {
       if (dropIdx.has(i)) areas.splice(i, 1);
     }
   }
+  for (let i = 0; i < extraAreas.length; i++) areas.push(extraAreas[i]);
   return trimmed;
 }
 
