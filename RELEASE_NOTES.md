@@ -1,3 +1,25 @@
+# OpenClutter v1.3.116
+
+Released Dec 21, 2026 on openclutter.com. dev.openclutter.com runs the same build.
+
+## What's new
+
+- **Lower tree attenuation.** Trees block less of the signal at 5 GHz: Heavy canopy 0.50, Light canopy 0.35 and Understory 0.15 dB/m, with trunks at 2.0 dB/m.
+- **Leaves On/Off.** A Leaves: On | Off toggle under the Foliage option switches trees to winter, leaf-off attenuation (Heavy 0.25, Light 0.15, Understory 0.10 dB/m, trunks 2.0). Leaves Off applies to all canopy and uses a translucent winter palette with slightly inset, lifted crowns. The choice goes through the API, OpenIntent and the clipboard as leaves "on" or "off".
+- **Cleaner 3D trees.** Stacked crowns and the understory under them no longer overlap in 3D. The pale understory slabs are now darker shade tucked under the crowns, crowns use three shades of green, upper stacked crown bands taper, and large crown slabs are split into smaller inset crowns.
+- **Export button hint.** Hovering a disabled Export OpenIntent button shows why it is disabled. While a new, unfinished polygon has only 1 or 2 corners, Export stays off instead of answering a click with an open-polygon error (feedback #25).
+
+## Data
+
+No new map data in this release.
+
+## Git / deploy
+
+- Tag v1.3.116 on main; dev is at the same commit.
+- leaves "off" in the export request selects Leaf-Off; the default is Leaf-On.
+- The 1.3.89 roof repair, the detection preview, and forest=crowns or merge stay on dev.openclutter.com only. Cars stay off.
+- Fly worker openclutter-export is redeployed from this commit. Rollback target if smoke fails: v142; Netlify prod deploy 6b200313fa5142dfc839be97.
+
 # OpenClutter v1.3.113
 
 Released Dec 14, 2026 on openclutter.com. dev.openclutter.com runs the same build.
